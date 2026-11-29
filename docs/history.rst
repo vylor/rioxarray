@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Use the default nodata value when clipping integer data without nodata (issue #717)
 
 0.25.1
 ------

@@ -36,6 +36,7 @@ from rioxarray._spatial_utils import (
     _clip_xarray,
     _convert_str_to_resampling,
     _generate_attrs,
+    _get_clip_nodata,
     _get_data_var_message,
     _make_coords,
     _make_dst_affine,
@@ -808,7 +809,9 @@ class RasterArray(XRasterBase):
         invert: boolean, optional
             If False, pixels that do not overlap shapes will be set as nodata.
             Otherwise, pixels that overlap the shapes will be set as nodata.
-            False by default.
+            False by default. Integer data without a nodata value uses
+            the default nodata value for its data type, which is
+            written to the output.
         from_disk: boolean, optional
             If True, it will clip from disk using rasterio.mask.mask if possible.
             This is beneficial when the size of the data is larger than memory.
@@ -828,6 +831,7 @@ class RasterArray(XRasterBase):
         if self.crs != crs:
             geometries = rasterio.warp.transform_geom(crs, self.crs, geometries)
         cropped_ds = None
+        dst_nodata = None
         if from_disk:
             cropped_ds = _clip_from_disk(
                 self._obj,
@@ -837,6 +841,7 @@ class RasterArray(XRasterBase):
                 invert=invert,
             )
         if cropped_ds is None:
+            dst_nodata = _get_clip_nodata(self._obj)
             cropped_ds = _clip_xarray(
                 self._obj,
                 geometries=geometries,
@@ -854,7 +859,13 @@ class RasterArray(XRasterBase):
             )
 
         # make sure correct attributes preserved & projection added
-        return _add_attrs_proj(new_data_array=cropped_ds, src_data_array=self._obj)
+        cropped_ds = _add_attrs_proj(
+            new_data_array=cropped_ds, src_data_array=self._obj
+        )
+        if self.nodata is None and dst_nodata is not None:
+            # integer data was filled with the default nodata value
+            cropped_ds.rio.write_nodata(dst_nodata, inplace=True)
+        return cropped_ds
 
     def _interpolate_na(
         self,

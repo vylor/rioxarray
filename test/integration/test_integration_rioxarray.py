@@ -3,6 +3,7 @@ import json
 import os
 import platform
 import threading
+import warnings
 from functools import partial
 
 import dask.array
@@ -690,6 +691,33 @@ def test_clip_geojson__no_drop(open_func, invert, from_disk, expected_sum):
         assert clipped_ds.test_data.shape == xdi.shape
         assert clipped_ds.test_data.sum().item() == expected_sum
         assert clipped_ds.test_data.rio.nodata == xdi.rio.nodata
+
+
+@pytest.mark.parametrize(
+    "dtype, expected_nodata",
+    [("uint8", 255), ("int16", -32768), ("int32", -2147483648)],
+)
+def test_clip__integer_without_nodata(dtype, expected_nodata):
+    # https://github.com/vylor/rioxarray/issues/717
+    xds = xarray.DataArray(
+        numpy.arange(1, 17, dtype=dtype).reshape(4, 4),
+        dims=("y", "x"),
+        coords={"x": numpy.arange(4) + 0.5, "y": numpy.arange(4)[::-1] + 0.5},
+    ).rio.write_crs("EPSG:4326")
+    geometries = [
+        {
+            "type": "Polygon",
+            "coordinates": [[[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]]],
+        }
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        clipped = xds.rio.clip(geometries, drop=False)
+    assert clipped.dtype == dtype
+    assert clipped.rio.nodata == expected_nodata
+    expected = numpy.full((4, 4), expected_nodata, dtype=dtype)
+    expected[2:, :2] = [[9, 10], [13, 14]]
+    numpy.testing.assert_array_equal(clipped.values, expected)
 
 
 @pytest.fixture

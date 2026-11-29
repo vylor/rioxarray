@@ -15,6 +15,7 @@ import rasterio.windows
 import xarray
 from affine import Affine
 from rasterio.control import GroundControlPoint
+from rasterio.dtypes import dtype_rev
 from rasterio.features import geometry_mask
 
 from rioxarray.exceptions import MissingSpatialDimensionError
@@ -516,7 +517,20 @@ def _clip_xarray(
                 numpy.ma.masked_array(clip_mask_arr, ~clip_mask_arr)
             )
         )
-    if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
-        cropped_ds = cropped_ds.fillna(xds.rio.nodata)
+    nodata = _get_clip_nodata(xds)
+    if nodata is not None and not numpy.isnan(nodata):
+        cropped_ds = cropped_ds.fillna(nodata)
 
     return cropped_ds.astype(xds.dtype)
+
+
+def _get_clip_nodata(xds: xarray.DataArray) -> Optional[float]:
+    """
+    Get the value used for pixels masked by an in-memory clip.
+
+    Integer data cannot hold NaN. If it has no nodata value,
+    the default nodata value for its data type is used.
+    """
+    if xds.rio.nodata is not None or xds.dtype.kind not in "iu":
+        return xds.rio.nodata
+    return _NODATA_DTYPE_MAP.get(dtype_rev.get(xds.dtype.name))
