@@ -189,7 +189,6 @@ def test_write_crs():
 
 def test_write_crs__inplace_keeps_transform():
     """Test write_crs(inplace=True) keeps the existing transform on the original."""
-    import rioxarray  # noqa: F401 pylint: disable=import-outside-toplevel,unused-import
 
     transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
     data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
@@ -202,7 +201,6 @@ def test_write_crs__inplace_keeps_transform():
 
 def test_write_crs__inplace_keeps_transform_dataset():
     """Test Dataset.rio.write_crs(inplace=True) keeps the existing transform."""
-    import rioxarray  # noqa: F401 pylint: disable=import-outside-toplevel,unused-import
 
     transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
     data = xarray.Dataset({"a": (("y", "x"), numpy.zeros((20, 30)))})
@@ -214,7 +212,6 @@ def test_write_crs__inplace_keeps_transform_dataset():
 
 def test_write_crs__copy_keeps_transform():
     """Test write_crs() on a copy keeps the transform on the result only."""
-    import rioxarray  # noqa: F401 pylint: disable=import-outside-toplevel,unused-import
 
     transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
     data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
