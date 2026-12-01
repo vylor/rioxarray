@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Fix ``rio.write_crs(inplace=True)`` losing the existing transform (#970)
 
 0.25.1
 ------

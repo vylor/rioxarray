@@ -187,6 +187,44 @@ def test_write_crs():
     assert result.coords["spatial_ref"].attrs["crs_wkt"] == crs.to_wkt()
 
 
+def test_write_crs__inplace_keeps_transform():
+    """Test write_crs(inplace=True) keeps the existing transform on the original."""
+    import rioxarray  # noqa: F401 pylint: disable=import-outside-toplevel,unused-import
+
+    transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
+    data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
+    data.rio.write_transform(transform, inplace=True)
+    result = data.rio.write_crs("EPSG:4326", inplace=True)
+    assert result is data
+    assert data.rio.transform() == transform
+    assert data.rio.crs == CRS.from_epsg(4326)
+
+
+def test_write_crs__inplace_keeps_transform_dataset():
+    """Test Dataset.rio.write_crs(inplace=True) keeps the existing transform."""
+    import rioxarray  # noqa: F401 pylint: disable=import-outside-toplevel,unused-import
+
+    transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
+    data = xarray.Dataset({"a": (("y", "x"), numpy.zeros((20, 30)))})
+    data.rio.write_transform(transform, inplace=True)
+    result = data.rio.write_crs("EPSG:4326", inplace=True)
+    assert result is data
+    assert data.rio.transform() == transform
+
+
+def test_write_crs__copy_keeps_transform():
+    """Test write_crs() on a copy keeps the transform on the result only."""
+    import rioxarray  # noqa: F401 pylint: disable=import-outside-toplevel,unused-import
+
+    transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
+    data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
+    data.rio.write_transform(transform, inplace=True)
+    result = data.rio.write_crs("EPSG:4326")
+    assert result is not data
+    assert result.rio.transform() == transform
+    assert data.rio.crs is None
+
+
 def test_write_transform():
     """Test writing transform to a DataArray."""
     data = xarray.DataArray(numpy.random.rand(10, 10), dims=["y", "x"])
