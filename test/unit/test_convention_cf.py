@@ -208,6 +208,7 @@ def test_write_crs__inplace_keeps_transform_dataset():
     result = data.rio.write_crs("EPSG:4326", inplace=True)
     assert result is data
     assert data.rio.transform() == transform
+    assert result.rio.crs == CRS.from_epsg(4326)
 
 
 def test_write_crs__copy_keeps_transform():
@@ -219,6 +220,7 @@ def test_write_crs__copy_keeps_transform():
     result = data.rio.write_crs("EPSG:4326")
     assert result is not data
     assert result.rio.transform() == transform
+    assert result.rio.crs == CRS.from_epsg(4326)
     assert data.rio.crs is None
 
 
