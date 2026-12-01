@@ -1,7 +1,7 @@
 History
 =======
 
-Latest
+0.25.2
 ------
 - BUG: Preserve the transform when writing the CRS (#970)
 
