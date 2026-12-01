@@ -190,8 +190,8 @@ class CFConvention:
             grid_mapping_name=grid_mapping_name, inplace=True
         )
         if transform is not None:
-            obj = obj.rio.write_transform(
-                transform, grid_mapping_name=grid_mapping_name, inplace=True
+            obj = cls.write_transform(
+                obj, transform=transform, grid_mapping_name=grid_mapping_name
             )
         return obj
 

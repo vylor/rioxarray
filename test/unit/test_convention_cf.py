@@ -5,8 +5,10 @@ import xarray
 from affine import Affine
 from rasterio.crs import CRS
 
+from rioxarray import set_options
 from rioxarray._convention._core import read_crs_auto, read_transform_auto
 from rioxarray._convention.cf import CFConvention
+from rioxarray.enum import Convention
 
 
 def test_read_crs__from_grid_mapping_spatial_ref():
@@ -222,6 +224,20 @@ def test_write_crs__copy_keeps_transform():
     assert result.rio.transform() == transform
     assert result.rio.crs == CRS.from_epsg(4326)
     assert data.rio.crs is None
+
+
+def test_write_crs__explicit_cf_with_global_zarr_keeps_cf_transform():
+    """Test an explicit CF request is not overridden by the global Zarr option."""
+
+    transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
+    data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
+    data.rio.write_transform(transform, convention=Convention.CF, inplace=True)
+    with set_options(convention=Convention.ZARR):
+        result = data.rio.write_crs("EPSG:4326", convention=Convention.CF)
+    assert "spatial:transform" not in result.attrs
+    assert "GeoTransform" in result.coords["spatial_ref"].attrs
+    assert result.rio.transform() == transform
+    assert result.rio.crs == CRS.from_epsg(4326)
 
 
 def test_write_transform():
