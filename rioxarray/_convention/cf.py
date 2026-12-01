@@ -16,6 +16,7 @@ from affine import Affine
 from rioxarray._convention._base import XDataT
 from rioxarray._options import EXPORT_GRID_MAPPING, get_option
 from rioxarray.crs import crs_from_user_input
+from rioxarray.enum import Convention
 
 
 class CFConvention:
@@ -190,8 +191,11 @@ class CFConvention:
             grid_mapping_name=grid_mapping_name, inplace=True
         )
         if transform is not None:
-            obj = cls.write_transform(
-                obj, transform=transform, grid_mapping_name=grid_mapping_name
+            obj = obj.rio.write_transform(
+                transform,
+                grid_mapping_name=grid_mapping_name,
+                convention=Convention.CF,
+                inplace=True,
             )
         return obj
 

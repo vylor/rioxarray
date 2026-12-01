@@ -235,6 +235,20 @@ def test_write_crs__explicit_cf_with_global_zarr_keeps_cf_transform():
     with set_options(convention=Convention.ZARR):
         result = data.rio.write_crs("EPSG:4326", convention=Convention.CF)
     assert "spatial:transform" not in result.attrs
+    assert "zarr_conventions" not in result.attrs
+    assert "GeoTransform" in result.coords["spatial_ref"].attrs
+    assert result.rio.transform() == transform
+    assert result.rio.crs == CRS.from_epsg(4326)
+
+
+def test_write_crs__removes_legacy_transform_attr():
+    """Test write_crs() drops a legacy transform attribute like write_transform()."""
+
+    transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
+    data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
+    data.attrs["transform"] = tuple(transform)[:6]
+    result = data.rio.write_crs("EPSG:4326")
+    assert "transform" not in result.attrs
     assert "GeoTransform" in result.coords["spatial_ref"].attrs
     assert result.rio.transform() == transform
     assert result.rio.crs == CRS.from_epsg(4326)
