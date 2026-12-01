@@ -172,7 +172,7 @@ class CFConvention:
             obj.rio.grid_mapping if grid_mapping_name is None else grid_mapping_name
         )
         # cache original spatial information
-        transform = obj.rio._cached_transform()
+        transform = cls.read_transform(obj)
         # add grid mapping coordinate
         obj.coords[grid_mapping_name] = xarray.Variable((), 0)
         grid_map_attrs = {}
@@ -190,8 +190,8 @@ class CFConvention:
             grid_mapping_name=grid_mapping_name, inplace=True
         )
         if transform is not None:
-            obj = obj.rio.write_transform(
-                transform, grid_mapping_name=grid_mapping_name
+            obj = cls.write_transform(
+                obj, transform=transform, grid_mapping_name=grid_mapping_name
             )
         return obj
 

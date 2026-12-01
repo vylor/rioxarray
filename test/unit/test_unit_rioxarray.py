@@ -1,6 +1,7 @@
 import numpy
 import xarray
 from affine import Affine
+from numpy.testing import assert_almost_equal
 from rasterio.crs import CRS
 
 from rioxarray import set_options
@@ -123,3 +124,13 @@ def test_clip_zarr_to_cf_conventions():
         assert sorted(out.coords) == ["spatial_ref", "x", "y"]
         assert sorted(out.encoding) == ["grid_mapping"]
         assert sorted(out.attrs) == ["_FillValue"]
+
+
+def test_write_crs_preserves_transform_cf():
+    transform = Affine.translation(12, 56) @ Affine.scale(0.5, -0.5)
+    data = xarray.DataArray(numpy.zeros((20, 30)), dims=("y", "x"))
+    data.rio.write_transform(transform, inplace=True, convention=Convention.CF)
+
+    result = data.rio.write_crs("EPSG:4326", inplace=True, convention=Convention.CF)
+    assert_almost_equal(tuple(result.rio.transform()), tuple(transform))
+    assert_almost_equal(tuple(data.rio.transform()), tuple(transform))
