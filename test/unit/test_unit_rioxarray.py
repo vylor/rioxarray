@@ -1,4 +1,5 @@
 import numpy
+import pytest
 import xarray
 from affine import Affine
 from numpy.testing import assert_almost_equal
@@ -134,3 +135,33 @@ def test_write_crs_preserves_transform_cf():
     result = data.rio.write_crs("EPSG:4326", inplace=True, convention=Convention.CF)
     assert_almost_equal(tuple(result.rio.transform()), tuple(transform))
     assert_almost_equal(tuple(data.rio.transform()), tuple(transform))
+
+
+@pytest.mark.parametrize(
+    "dtype, expected_nodata",
+    [("uint8", 255), ("uint16", 65535), ("int16", -32768), ("int32", -2147483648)],
+)
+def test_clip__integer_without_nodata(dtype, expected_nodata):
+    xds = xarray.DataArray(
+        numpy.array(
+            [
+                [1, 2],
+                [3, 4],
+            ],
+            dtype=dtype,
+        ),
+        dims=("y", "x"),
+        coords={"x": [1, 2], "y": [1, 2]},
+    ).rio.write_crs("EPSG:4326")
+    geometries = [
+        {
+            "type": "Polygon",
+            "coordinates": [[[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]]],
+        }
+    ]
+    clipped = xds.rio.clip(geometries, drop=False)
+    assert clipped.dtype == dtype
+    assert clipped.rio.nodata == expected_nodata
+    expected = numpy.full((2, 2), expected_nodata, dtype=dtype)
+    expected[0, :] = [1, 2]
+    numpy.testing.assert_array_equal(clipped.values, expected)

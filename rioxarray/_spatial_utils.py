@@ -15,6 +15,7 @@ import rasterio.windows
 import xarray
 from affine import Affine
 from rasterio.control import GroundControlPoint
+from rasterio.dtypes import dtype_rev
 from rasterio.features import geometry_mask
 
 from rioxarray.exceptions import MissingSpatialDimensionError
@@ -360,7 +361,9 @@ def _add_attrs_proj(
         new_data_array.rio._y_dim = src_data_array.rio.y_dim
 
     # make sure attributes preserved
-    new_attrs = _generate_attrs(src_data_array=src_data_array, dst_nodata=None)
+    new_attrs = _generate_attrs(
+        src_data_array=src_data_array, dst_nodata=new_data_array.rio.nodata
+    )
     # remove fill value if it already exists in the encoding
     # this is for data arrays pulling the encoding from a
     # source data array instead of being generated anew.
@@ -518,5 +521,14 @@ def _clip_xarray(
         )
     if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
         cropped_ds = cropped_ds.fillna(xds.rio.nodata)
+    elif (
+        xds.rio.nodata is None
+        and numpy.issubdtype(xds.dtype, numpy.integer)
+        and (default_nodata := _NODATA_DTYPE_MAP.get(dtype_rev[xds.dtype.name]))
+        is not None
+    ):
+        cropped_ds = cropped_ds.fillna(default_nodata).rio.write_nodata(
+            default_nodata, inplace=True
+        )
 
     return cropped_ds.astype(xds.dtype)
