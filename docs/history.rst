@@ -3,7 +3,7 @@ History
 
 Latest
 ------
-
+- BUG: Fix clipping integer data without nodata (#717)
 
 0.25.2
 ------
