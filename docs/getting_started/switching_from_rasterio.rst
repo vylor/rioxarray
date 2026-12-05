@@ -115,8 +115,9 @@ array can retain the first raster's CRS even though the inputs describe
 different grids.
 
 Before stacking rasters over a new dimension, use ``rio.reproject_match()``
-to put each input on a reference raster's CRS and pixel grid. For example,
-given two rasters named ``first`` and ``second``:
+to reproject and resample each input on the reference raster's pixel grid.
+The reference determines the output CRS, extent, and resolution. For
+example, given two rasters named ``first`` and ``second``:
 
 .. code-block:: python
 
