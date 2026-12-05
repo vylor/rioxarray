@@ -518,5 +518,8 @@ def _clip_xarray(
         )
     if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
         cropped_ds = cropped_ds.fillna(xds.rio.nodata)
+    elif numpy.issubdtype(xds.dtype, numpy.unsignedinteger):
+        # Preserve the zero fill for unsigned rasters without casting NaN to an integer.
+        cropped_ds = cropped_ds.fillna(0)
 
     return cropped_ds.astype(xds.dtype)

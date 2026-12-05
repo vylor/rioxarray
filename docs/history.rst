@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Avoid invalid-cast warnings when clipping unsigned rasters without nodata (issue #694).
 
 
 0.25.2
