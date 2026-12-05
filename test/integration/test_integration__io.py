@@ -789,24 +789,31 @@ def test_pickle_rasterio():
                 assert_equal(actual, rioda)
 
 
-def test_netcdf_reports_unsupported_extra_dimensions(tmp_path):
+@pytest.mark.parametrize("sector_count", [1, 2])
+def test_netcdf_reports_unsupported_extra_dimensions(tmp_path, sector_count):
     path = tmp_path / "multi.nc"
     dataset = xarray.Dataset(
         {
             "regular": (("epoch", "lat", "lon"), numpy.zeros((2, 2, 3))),
-            "full": (("epoch", "sector", "lat", "lon"), numpy.zeros((2, 2, 2, 3))),
+            "full": (("epoch", "sector", "lat", "lon"), numpy.zeros((2, sector_count, 2, 3))),
         },
         coords={
             "epoch": [1, 2],
-            "sector": [10, 20],
+            "sector": [10, 20][:sector_count],
             "lat": [42.5, 41.5],
             "lon": [-71.5, -70.5, -69.5],
         },
     )
     dataset.to_netcdf(path, engine="netcdf4")
 
-    with pytest.raises(ValueError, match="full.*non-spatial dimension.*xarray.open_dataset"):
+    expected = "full.*non-spatial dimension.*epoch, sector.*xarray.open_dataset"
+    with pytest.raises(ValueError, match=expected):
         rioxarray.open_rasterio(path)
+    with rasterio.open(path) as container:
+        subdataset = next(name for name in container.subdatasets if name.endswith(":full"))
+    for band_as_variable in (True, False):
+        with pytest.raises(ValueError, match=expected):
+            rioxarray.open_rasterio(subdataset, band_as_variable=band_as_variable)
     with rioxarray.open_rasterio(path, variable="regular") as selected:
         assert selected.regular.shape == (2, 2, 3)
     with xarray.open_dataset(path) as opened:

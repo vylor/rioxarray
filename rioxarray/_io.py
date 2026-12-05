@@ -1163,6 +1163,21 @@ def open_rasterio(
         finally:
             manager.close()
 
+    if riods.driver == "netCDF":
+        tags = riods.tags()
+        dim_extra = tags.get("NETCDF_DIM_EXTRA")
+        extra_dims = _parse_netcdf_attr_array(dim_extra) if dim_extra is not None else ()
+        if len(extra_dims) > 1:
+            dims = ", ".join(map(str, extra_dims))
+            name = tags.get("NETCDF_VARNAME") or riods.tags(1).get("NETCDF_VARNAME")
+            manager.close()
+            label = f"NetCDF variable {name!r}" if name else "NetCDF raster"
+            raise ValueError(
+                f"{label} has "
+                f"more than one non-spatial dimension ({dims}). Use xarray.open_dataset "
+                "with a NetCDF engine, or select compatible subdatasets with variable=."
+            )
+
     if band_as_variable:
         dataset_result = _load_bands_as_variables(
             riods=riods,
@@ -1191,14 +1206,6 @@ def open_rasterio(
 
     # parse tags & load alternate coords
     attrs = _get_rasterio_attrs(riods=riods)
-    dim_extra = attrs.get("NETCDF_DIM_EXTRA")
-    if dim_extra is not None and len(_parse_netcdf_attr_array(dim_extra)) > 1:
-        manager.close()
-        raise ValueError(
-            f"NetCDF variable {attrs.get('NETCDF_VARNAME', default_name)!r} has "
-            "more than one non-spatial dimension. Use xarray.open_dataset with "
-            "a NetCDF engine, or select compatible subdatasets with variable=."
-        )
     coords = _load_netcdf_1d_coords(attrs)
     _parse_driver_tags(riods=riods, attrs=attrs, coords=coords)
     for coord in coords:
