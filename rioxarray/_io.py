@@ -1041,17 +1041,18 @@ def open_rasterio(
         argument to use dask, in which case it defaults to False.
     lock: bool or dask.utils.SerializableLock, optional
 
-        If chunks is provided, this argument is used to ensure that only one
-        thread per process is reading from a rasterio file object at a time.
+        Lock to serialize reads from rasterio file objects in a process.
+        By default, reads share one lock. A supplied lock replaces that
+        default for this call and the arrays it opens.
 
-        By default and when a lock instance is provided,
-        a :class:`xarray.backends.CachingFileManager` is used to cache File objects.
-        Since rasterio also caches some data, this will make repeated reads from the
-        same object fast.
+        For paths, the same lock is passed to xarray's
+        :class:`xarray.backends.CachingFileManager`. It guards operations on
+        that file manager, while xarray's global cache has its own lock.
+        Caching file handles also lets rasterio reuse its internal caches.
 
-        When ``lock=False``, no lock is used, allowing for completely parallel reads
-        from multiple threads or processes. However, a new file handle is opened on
-        each request.
+        When ``lock=False``, reads use a separate file handle per thread
+        without serializing reads across threads. Each thread can reuse its
+        handle across requests.
 
     masked: bool, optional
         If True, read the mask and set values to NaN. Defaults to False.
