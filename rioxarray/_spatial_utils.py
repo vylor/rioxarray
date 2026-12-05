@@ -506,7 +506,12 @@ def _clip_xarray(
         clip_mask_arr,
         dims=(xds.rio.y_dim, xds.rio.x_dim),
     )
-    cropped_ds = xds.where(clip_mask_xray)
+    nodata = xds.rio.nodata
+    if nodata is None and numpy.issubdtype(xds.dtype, numpy.unsignedinteger):
+        # Mask directly with zero to keep the unsigned dtype.
+        cropped_ds = xds.where(clip_mask_xray, other=0)
+    else:
+        cropped_ds = xds.where(clip_mask_xray)
     if drop:
         cropped_ds.rio.set_spatial_dims(
             x_dim=xds.rio.x_dim, y_dim=xds.rio.y_dim, inplace=True
@@ -516,10 +521,7 @@ def _clip_xarray(
                 numpy.ma.masked_array(clip_mask_arr, ~clip_mask_arr)
             )
         )
-    if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
-        cropped_ds = cropped_ds.fillna(xds.rio.nodata)
-    elif numpy.issubdtype(xds.dtype, numpy.unsignedinteger):
-        # Preserve the zero fill for unsigned rasters without casting NaN to an integer.
-        cropped_ds = cropped_ds.fillna(0)
+    if nodata is not None and not numpy.isnan(nodata):
+        cropped_ds = cropped_ds.fillna(nodata)
 
     return cropped_ds.astype(xds.dtype)
