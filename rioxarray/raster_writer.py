@@ -111,17 +111,37 @@ def _write_envi_tags(*, raster_handle, xarray_dataset, tags):
         "y_start",
     }
     source = xarray_dataset.encoding.get("envi_tags", {})
-    metadata = {key: value for key, value in source.items() if key not in generated}
-    for key in ("wavelength", "fwhm"):
-        if key in metadata and key in xarray_dataset.coords:
-            values = numpy.atleast_1d(xarray_dataset.coords[key].values).tolist()
-            if len(values) == raster_handle.count:
-                metadata[key] = "{" + ",".join(map(str, values)) + "}"
-        elif key in metadata and len(metadata[key].strip("{}").split(",")) != raster_handle.count:
-            metadata.pop(key)
-    if tags is not None:
-        for key in metadata.keys() & tags.keys():
+    attrs = xarray_dataset.attrs
+    coords = xarray_dataset.coords
+    unchanged_bands = str(raster_handle.count) == source.get("bands") and (
+        "band" not in coords
+        or numpy.array_equal(
+            numpy.atleast_1d(coords["band"].values),
+            numpy.arange(1, raster_handle.count + 1),
+        )
+    )
+    metadata = {}
+    for key, raw in source.items():
+        if key in generated:
+            continue
+        if tags is not None and key in tags:
             metadata[key] = tags[key]
+        elif key in {"wavelength", "fwhm"}:
+            coord = coords.get(key)
+            if (
+                coord is not None
+                and coord.dims in ((), ("band",))
+                and coord.size == raster_handle.count
+            ):
+                values = numpy.atleast_1d(coord.values).tolist()
+                metadata[key] = "{" + ",".join(map(str, values)) + "}"
+        elif key in attrs and (
+            unchanged_bands
+            or key
+            not in {"bbl", "data_reflectance_gain_values", "data_reflectance_offset_values"}
+        ):
+            value = attrs[key]
+            metadata[key] = raw if isinstance(value, str) and value == raw.strip("{}") else value
     if metadata:
         raster_handle.update_tags(ns="ENVI", **metadata)
 
