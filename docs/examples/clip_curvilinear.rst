@@ -27,5 +27,7 @@ whose centers are inside the bounds.
    clipped = data.where(inside, drop=True)
 
 The result drops rows or columns that contain no selected cells and masks
-remaining cells outside the bounds. For a raster on a regular affine grid,
-use :doc:`clip_geom` to clip it by geometry.
+remaining cells outside the bounds. Here it contains the rows ``[2, 3]`` and
+``[5, NaN]``. The integer values are promoted to a floating-point type to
+represent the missing cell. For a raster on a regular affine grid, use
+:doc:`clip_geom` to clip it by geometry.
