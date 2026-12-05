@@ -1045,9 +1045,10 @@ def open_rasterio(
         By default, reads share one lock. A supplied lock replaces that
         default for this call and the arrays it opens.
 
-        For paths, the same lock is passed to xarray's
-        :class:`xarray.backends.CachingFileManager`. It guards operations on
-        that file manager, while xarray's global cache has its own lock.
+        When the source resolves to a filename, the same lock is passed
+        to xarray's :class:`xarray.backends.CachingFileManager`. This includes
+        rasterio datasets opened from a filename. The lock guards operations
+        on the file manager, while xarray's global cache has its own lock.
         Caching file handles also lets rasterio reuse its internal caches.
 
         When ``lock=False``, reads use a separate file handle per thread
