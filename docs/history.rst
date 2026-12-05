@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- DOC: Clarify locking and file-handle reuse in ``open_rasterio`` (issue #363)
 
 
 0.25.2
