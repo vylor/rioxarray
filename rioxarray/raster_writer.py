@@ -86,10 +86,51 @@ def _write_band_description(*, raster_handle, xarray_dataset):
                 raster_handle.set_band_description(iii + 1, band_description)
 
 
+def _write_envi_tags(*, raster_handle, xarray_dataset, tags):
+    """Copy source ENVI metadata, leaving the new raster layout to GDAL."""
+    generated = {
+        "band_names",
+        "bands",
+        "byte_order",
+        "coordinate_system_string",
+        "data_gain_values",
+        "data_ignore_value",
+        "data_offset_values",
+        "data_type",
+        "description",
+        "file_type",
+        "geo_points",
+        "header_offset",
+        "interleave",
+        "lines",
+        "map_info",
+        "projection_info",
+        "rpc_info",
+        "samples",
+        "x_start",
+        "y_start",
+    }
+    source = xarray_dataset.encoding.get("envi_tags", {})
+    metadata = {key: value for key, value in source.items() if key not in generated}
+    for key in ("wavelength", "fwhm"):
+        if key in metadata and key in xarray_dataset.coords:
+            values = numpy.atleast_1d(xarray_dataset.coords[key].values).tolist()
+            if len(values) == raster_handle.count:
+                metadata[key] = "{" + ",".join(map(str, values)) + "}"
+        elif key in metadata and len(metadata[key].strip("{}").split(",")) != raster_handle.count:
+            metadata.pop(key)
+    if tags is not None:
+        for key in metadata.keys() & tags.keys():
+            metadata[key] = tags[key]
+    if metadata:
+        raster_handle.update_tags(ns="ENVI", **metadata)
+
+
 def _write_metatata_to_raster(*, raster_handle, xarray_dataset, tags):
     """
     Write the metadata stored in the xarray object to raster metadata
     """
+    explicit_tags = tags
     tags = (
         xarray_dataset.attrs.copy()
         if tags is None
@@ -117,6 +158,10 @@ def _write_metatata_to_raster(*, raster_handle, xarray_dataset, tags):
 
     _write_tags(raster_handle=raster_handle, tags=tags)
     _write_band_description(raster_handle=raster_handle, xarray_dataset=xarray_dataset)
+    if raster_handle.driver == "ENVI":
+        _write_envi_tags(
+            raster_handle=raster_handle, xarray_dataset=xarray_dataset, tags=explicit_tags
+        )
 
 
 def _ensure_nodata_dtype(*, original_nodata, new_dtype):
