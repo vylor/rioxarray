@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- DOC: Show how to mask a curvilinear grid with two-dimensional coordinates (issue #202).
 
 
 0.25.2
