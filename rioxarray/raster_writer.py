@@ -86,10 +86,71 @@ def _write_band_description(*, raster_handle, xarray_dataset):
                 raster_handle.set_band_description(iii + 1, band_description)
 
 
+def _write_envi_tags(*, raster_handle, xarray_dataset, tags):
+    """Copy source ENVI metadata, leaving the new raster layout to GDAL."""
+    generated = {
+        "band_names",
+        "bands",
+        "byte_order",
+        "coordinate_system_string",
+        "data_gain_values",
+        "data_ignore_value",
+        "data_offset_values",
+        "data_type",
+        "description",
+        "file_type",
+        "geo_points",
+        "header_offset",
+        "interleave",
+        "lines",
+        "map_info",
+        "projection_info",
+        "rpc_info",
+        "samples",
+        "x_start",
+        "y_start",
+    }
+    source = xarray_dataset.encoding.get("envi_tags", {})
+    attrs = xarray_dataset.attrs
+    coords = xarray_dataset.coords
+    unchanged_bands = str(raster_handle.count) == source.get("bands") and (
+        "band" not in coords
+        or numpy.array_equal(
+            numpy.atleast_1d(coords["band"].values),
+            numpy.arange(1, raster_handle.count + 1),
+        )
+    )
+    metadata = {}
+    for key, raw in source.items():
+        if key in generated:
+            continue
+        if tags is not None and key in tags:
+            metadata[key] = tags[key]
+        elif key in {"wavelength", "fwhm"}:
+            coord = coords.get(key)
+            if (
+                coord is not None
+                and coord.dims in ((), ("band",))
+                and coord.size == raster_handle.count
+            ):
+                values = numpy.atleast_1d(coord.values).tolist()
+                metadata[key] = "{" + ",".join(map(str, values)) + "}"
+        elif key in attrs and (
+            unchanged_bands
+            or key
+            not in {"bbl", "data_reflectance_gain_values", "data_reflectance_offset_values"}
+        ):
+            value = attrs[key]
+            metadata[key] = raw if isinstance(value, str) and value == raw.strip("{}") else value
+    if metadata:
+        raster_handle.update_tags(ns="ENVI", **metadata)
+
+
 def _write_metatata_to_raster(*, raster_handle, xarray_dataset, tags):
     """
     Write the metadata stored in the xarray object to raster metadata
     """
+    explicit_tags = tags
     tags = (
         xarray_dataset.attrs.copy()
         if tags is None
@@ -117,6 +178,10 @@ def _write_metatata_to_raster(*, raster_handle, xarray_dataset, tags):
 
     _write_tags(raster_handle=raster_handle, tags=tags)
     _write_band_description(raster_handle=raster_handle, xarray_dataset=xarray_dataset)
+    if raster_handle.driver == "ENVI":
+        _write_envi_tags(
+            raster_handle=raster_handle, xarray_dataset=xarray_dataset, tags=explicit_tags
+        )
 
 
 def _ensure_nodata_dtype(*, original_nodata, new_dtype):

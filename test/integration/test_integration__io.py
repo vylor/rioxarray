@@ -789,6 +789,64 @@ def test_pickle_rasterio():
                 assert_equal(actual, rioda)
 
 
+def test_envi_namespaced_tags_round_trip(tmp_path):
+    source = tmp_path / "source.dat"
+    data = numpy.arange(12, dtype="int16").reshape(2, 2, 3)
+    with rasterio.open(
+        source,
+        "w",
+        driver="ENVI",
+        height=2,
+        width=3,
+        count=2,
+        dtype="int16",
+        transform=from_origin(3, 4, 1, 1),
+    ) as dataset:
+        dataset.write(data)
+        dataset.update_tags(
+            ns="ENVI",
+            wavelength="{450,650}",
+            wavelength_units="Nanometers",
+            acquisition_time="2023-10-06T10:00:00Z",
+            custom_tag="metadata",
+            bbl="{1,0}",
+        )
+
+    with rioxarray.open_rasterio(source) as raster:
+        output = tmp_path / "output.dat"
+        raster.rio.to_raster(output, driver="ENVI")
+        with rasterio.open(output) as written:
+            metadata = written.tags(ns="ENVI")
+            assert [float(v) for v in metadata["wavelength"].strip("{}").split(",")] == [450, 650]
+            assert metadata["wavelength_units"] == "Nanometers"
+            assert metadata["acquisition_time"] == "2023-10-06T10:00:00Z"
+            assert metadata["custom_tag"] == "metadata"
+            assert metadata["bbl"] == "{1,0}"
+            numpy.testing.assert_array_equal(written.read(), data)
+
+        edited = raster.assign_coords(wavelength=("x", [100, 200, 300]))
+        edited.attrs["wavelength_units"] = "Micrometers"
+        del edited.attrs["acquisition_time"]
+        changed = tmp_path / "changed.dat"
+        edited.rio.to_raster(changed, driver="ENVI", tags={"custom_tag": "explicit"})
+        with rasterio.open(changed) as written:
+            metadata = written.tags(ns="ENVI")
+            assert "wavelength" not in metadata
+            assert metadata["wavelength_units"] == "Micrometers"
+            assert "acquisition_time" not in metadata
+            assert metadata["custom_tag"] == "explicit"
+
+        subset = tmp_path / "subset.dat"
+        selected = raster.isel(band=slice(1, 2), x=slice(1, 3))
+        selected.attrs["long_name"] = raster.attrs["long_name"][1:]
+        selected.rio.to_raster(subset, driver="ENVI")
+        with rasterio.open(subset) as written:
+            assert float(written.tags(ns="ENVI")["wavelength"].strip("{}")) == 650
+            assert "bbl" not in written.tags(ns="ENVI")
+            assert written.width == 2 and written.count == 1
+            numpy.testing.assert_array_equal(written.read(), data[1:, :, 1:])
+
+
 def test_ENVI_tags():
     # Create an ENVI file with some tags in the ENVI namespace
     # this test uses a custom driver, so we can't use create_tmp_geotiff

@@ -1245,6 +1245,8 @@ def open_rasterio(
     result = DataArray(
         data=data, dims=(coord_name, "y", "x"), coords=coords, attrs=attrs, name=da_name
     )
+    if riods.driver == "ENVI":
+        encoding["envi_tags"] = riods.tags(ns="ENVI")
     result.encoding = encoding
 
     # update attributes from NetCDF attributes
