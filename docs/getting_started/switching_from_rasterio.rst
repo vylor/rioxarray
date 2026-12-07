@@ -106,6 +106,27 @@ Functions
 By default, ``xarray`` is lazy and therefore not loaded into memory, hence the ``compute`` equivalent to ``read``.
 
 
+Concatenating rasters
+~~~~~~~~~~~~~~~~~~~~~
+
+``xarray.concat`` aligns coordinate labels without interpreting CRS metadata.
+If the input rasters use different coordinate reference systems, the combined
+array can retain the first raster's CRS even though the inputs describe
+different grids.
+
+Before stacking rasters over a new dimension, use ``rio.reproject_match()``
+to reproject and resample each input on the reference raster's pixel grid.
+The reference determines the output CRS, extent, and resolution. For
+example, given two rasters named ``first`` and ``second``:
+
+.. code-block:: python
+
+    import xarray as xr
+
+    aligned = second.rio.reproject_match(first)
+    combined = xr.concat([first, aligned], dim="time")
+
+
 Going back to ``rasterio``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

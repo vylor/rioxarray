@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- DOC: Explain how to align rasters before concatenating with xarray (issue #568)
 
 
 0.25.2
