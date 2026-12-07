@@ -24,6 +24,11 @@ This page contains links to a collection of examples of how to use rioxarray.
    dask_read_write.ipynb
    Example - Zonal Statistics <https://vylor.github.io/geocube/html/examples/zonal_statistics.html>
 
+.. toctree::
+   :maxdepth: 1
+   :caption: Coordinate grids:
+
+   clip_curvilinear
 
 .. toctree::
    :maxdepth: 1
