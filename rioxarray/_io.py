@@ -814,28 +814,32 @@ def _load_subdatasets(
     subdataset_filter = None
     if any((group, variable)):
         subdataset_filter = build_subdataset_filter(group, variable)
-    for subdataset in riods.subdatasets:
-        if subdataset_filter is not None and not subdataset_filter.match(subdataset):
-            continue
-        with rasterio.open(subdataset) as rds:
-            shape = rds.shape
-        rioda: DataArray = open_rasterio(  # type: ignore
-            subdataset,
-            parse_coordinates=shape not in dim_groups and parse_coordinates,
-            chunks=chunks,
-            cache=cache,
-            lock=lock,
-            masked=masked,
-            mask_and_scale=mask_and_scale,
-            default_name=subdataset.split(":")[-1].lstrip("/").replace("/", "_"),
-            decode_times=decode_times,
-            decode_timedelta=decode_timedelta,
-            **open_kwargs,
+    with contextlib.ExitStack() as partial_reads:
+        for subdataset in riods.subdatasets:
+            if subdataset_filter is not None and not subdataset_filter.match(subdataset):
+                continue
+            with rasterio.open(subdataset) as rds:
+                shape = rds.shape
+            rioda: DataArray = open_rasterio(  # type: ignore
+                subdataset,
+                parse_coordinates=shape not in dim_groups and parse_coordinates,
+                chunks=chunks,
+                cache=cache,
+                lock=lock,
+                masked=masked,
+                mask_and_scale=mask_and_scale,
+                default_name=subdataset.split(":")[-1].lstrip("/").replace("/", "_"),
+                decode_times=decode_times,
+                decode_timedelta=decode_timedelta,
+                **open_kwargs,
+            )
+            partial_reads.callback(rioda.close)
+            dim_groups[shape][rioda.name] = rioda
+        result = _subdataset_groups_to_dataset(
+            dim_groups=dim_groups, global_tags=_parse_tags(riods.tags())
         )
-        dim_groups[shape][rioda.name] = rioda
-    return _subdataset_groups_to_dataset(
-        dim_groups=dim_groups, global_tags=_parse_tags(riods.tags())
-    )
+        partial_reads.pop_all()
+        return result
 
 
 def _load_bands_as_variables(
@@ -1014,7 +1018,10 @@ def open_rasterio(
 
     This should work with any file that rasterio can open (most often:
     geoTIFF). The x and y coordinates are generated automatically from the
-    file's geoinformation and refer to the center of the pixel.
+    file's geoinformation and refer to the center of the pixel. NetCDF variables
+    can have one dimension in addition to the two spatial dimensions. For
+    variables with more dimensions, use :func:`xarray.open_dataset` with a
+    NetCDF engine, or use ``variable`` to select compatible subdatasets.
 
     .. versionadded:: 0.13 band_as_variable
 
@@ -1138,22 +1145,38 @@ def open_rasterio(
 
     # open the subdatasets if they exist
     if riods.subdatasets:
-        subdataset_result = _load_subdatasets(
-            riods=riods,
-            group=group,
-            variable=variable,
-            parse_coordinates=parse_coordinates,
-            chunks=chunks,
-            cache=cache,
-            lock=lock,
-            masked=masked,
-            mask_and_scale=mask_and_scale,
-            decode_times=decode_times,
-            decode_timedelta=decode_timedelta,
-            **open_kwargs,
-        )
-        manager.close()
-        return subdataset_result
+        try:
+            return _load_subdatasets(
+                riods=riods,
+                group=group,
+                variable=variable,
+                parse_coordinates=parse_coordinates,
+                chunks=chunks,
+                cache=cache,
+                lock=lock,
+                masked=masked,
+                mask_and_scale=mask_and_scale,
+                decode_times=decode_times,
+                decode_timedelta=decode_timedelta,
+                **open_kwargs,
+            )
+        finally:
+            manager.close()
+
+    if riods.driver == "netCDF":
+        tags = riods.tags()
+        dim_extra = tags.get("NETCDF_DIM_EXTRA")
+        extra_dims = _parse_netcdf_attr_array(dim_extra) if dim_extra is not None else ()
+        if len(extra_dims) > 1:
+            dims = ", ".join(map(str, extra_dims))
+            name = tags.get("NETCDF_VARNAME") or riods.tags(1).get("NETCDF_VARNAME")
+            manager.close()
+            label = f"NetCDF variable {name!r}" if name else "NetCDF raster"
+            raise ValueError(
+                f"{label} has "
+                f"more than one non-spatial dimension ({dims}). Use xarray.open_dataset "
+                "with a NetCDF engine, or select compatible subdatasets with variable=."
+            )
 
     if band_as_variable:
         dataset_result = _load_bands_as_variables(
