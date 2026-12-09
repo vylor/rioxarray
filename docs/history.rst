@@ -4,6 +4,7 @@ History
 Latest
 ------
 - BUG: Fix clipping integer data without nodata (#717)
+- DOC: Add file I/O page with writing files section (issue #584)
 
 0.25.2
 ------
@@ -26,8 +27,6 @@ Latest
   coordinates, which also fixes the output size of ``rio.reproject`` with
   ``src_geoloc_array`` (issue #848)
 - BUG: Use ``@`` for affine matrix multiplication and require rasterio>=1.5.1 and affine>=3 (#937)
-
-- DOC: Add file I/O page with writing files section (issue #584)
 
 0.23.0
 ------
