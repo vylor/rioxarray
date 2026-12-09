@@ -4,6 +4,7 @@ History
 Latest
 ------
 - BUG: Fix clipping integer data without nodata (#717)
+- DOC: Add file I/O page with writing files section (issue #584)
 
 0.25.2
 ------

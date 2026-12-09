@@ -80,6 +80,7 @@ Introductory Information
    :maxdepth: 1
 
    switching_from_rasterio
+   file_io
    crs_management.ipynb
    nodata_management.ipynb
    manage_information_loss.ipynb
