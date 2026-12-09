@@ -73,10 +73,6 @@ Why use :func:`rioxarray.open_rasterio` instead of `xarray.open_rasterio`?
 7. `xarray.open_rasterio` is deprecated (since v0.20.0)
 
 
-See :ref:`file_io` for reading from cloud storage and for writing files
-(GeoTIFF, Cloud Optimized GeoTIFF, and cloud storage).
-
-
 Introductory Information
 --------------------------
 
