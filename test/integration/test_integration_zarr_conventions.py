@@ -222,7 +222,7 @@ def test_write_crs__zarr_convention():
     """Test writing CRS via Convention.ZARR produces correct proj: attributes."""
     data = xr.DataArray(np.random.rand(10, 20), dims=["y", "x"])
     result = data.rio.write_crs("EPSG:4326", convention=Convention.ZARR)
-    assert zarr.has_convention_declared(result.attrs, "proj:") is True
+    assert zarr.has_convention_declared(result.attrs, "proj") is True
     assert "proj:wkt2" in result.attrs
     assert result.attrs["proj:wkt2"] == CRS.from_epsg(4326).to_wkt(
         version=WktVersion.WKT2_2019
@@ -234,7 +234,7 @@ def test_write_transform__zarr_convention():
     transform = Affine(1.0, 0.0, 0.0, 0.0, -1.0, 10.0)
     data = xr.DataArray(np.random.rand(10, 20), dims=["y", "x"])
     result = data.rio.write_transform(transform, convention=Convention.ZARR)
-    assert zarr.has_convention_declared(result.attrs, "spatial:") is True
+    assert zarr.has_convention_declared(result.attrs, "spatial") is True
     assert result.attrs["spatial:transform"] == [1.0, 0.0, 0.0, 0.0, -1.0, 10.0]
     assert result.attrs["spatial:dimensions"] == ["y", "x"]
     assert result.attrs["spatial:shape"] == [10, 20]
@@ -262,5 +262,5 @@ def test_write_crs__zarr_via_set_options():
     data = xr.DataArray(np.random.rand(10, 20), dims=["y", "x"])
     with set_options(convention=Convention.ZARR):
         result = data.rio.write_crs("EPSG:4326")
-    assert zarr.has_convention_declared(result.attrs, "proj:") is True
+    assert zarr.has_convention_declared(result.attrs, "proj") is True
     assert "proj:wkt2" in result.attrs

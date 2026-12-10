@@ -3,7 +3,7 @@ Zarr spatial and proj convention support for rioxarray.
 
 This module provides functions for reading geospatial metadata according to:
 - Zarr spatial convention: https://github.com/zarr-conventions/spatial
-- Zarr geo-proj convention: https://github.com/zarr-conventions/geo-proj
+- Zarr proj convention: https://github.com/zarr-conventions/proj
 """
 
 from typing import Optional, Union
@@ -20,18 +20,18 @@ from rioxarray.crs import crs_from_user_input
 
 # Convention identifiers
 PROJ_CONVENTION = {
-    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/geo-proj/refs/tags/v1/schema.json",
-    "spec_url": "https://github.com/zarr-conventions/geo-proj/blob/v1/README.md",
+    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/proj/refs/tags/v0.1/schema.json",
+    "spec_url": "https://github.com/zarr-conventions/proj/blob/v0.1/README.md",
     "uuid": "f17cb550-5864-4468-aeb7-f3180cfb622f",
-    "name": "proj:",
+    "name": "proj",
     "description": "Coordinate reference system information for geospatial data",
 }
 
 SPATIAL_CONVENTION = {
-    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/spatial/refs/tags/v1/schema.json",
-    "spec_url": "https://github.com/zarr-conventions/spatial/blob/v1/README.md",
+    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/spatial/refs/tags/v0.1/schema.json",
+    "spec_url": "https://github.com/zarr-conventions/spatial/blob/v0.1/README.md",
     "uuid": "689b58e2-cf7b-45e0-9fff-9cfc0883d6b4",
-    "name": "spatial:",
+    "name": "spatial",
     "description": "Spatial coordinate information",
 }
 
@@ -45,7 +45,7 @@ def has_convention_declared(attrs: dict, convention_name: str) -> bool:
     attrs : dict
         Attributes dictionary to check
     convention_name : str
-        Name of convention to check for (e.g., "proj:" or "spatial:")
+        Name of convention to check for (e.g., "proj" or "spatial")
 
     Returns
     -------
@@ -56,8 +56,9 @@ def has_convention_declared(attrs: dict, convention_name: str) -> bool:
     if not isinstance(zarr_conventions, list):
         return False
 
+    uuid = _CONVENTION_DICTS[convention_name]["uuid"]
     for convention in zarr_conventions:
-        if isinstance(convention, dict) and convention.get("name") == convention_name:
+        if isinstance(convention, dict) and convention.get("uuid") == uuid:
             return True
     return False
 
@@ -74,7 +75,7 @@ def get_declared_conventions(attrs: dict) -> set:
     Returns
     -------
     set
-        Set of declared convention names (e.g., {"proj:", "spatial:"})
+        Set of declared convention names (e.g., {"proj", "spatial"})
     """
     zarr_conventions = attrs.get("zarr_conventions", [])
     if not isinstance(zarr_conventions, list):
@@ -142,7 +143,7 @@ def _parse_crs_from_attrs(
     rasterio.crs.CRS or None
         Parsed CRS object, or None if not found
     """
-    if convention_check and not has_convention_declared(attrs, "proj:"):
+    if convention_check and not has_convention_declared(attrs, "proj"):
         return None
 
     # Try proj attributes in priority order: wkt2, code, projjson
@@ -176,7 +177,7 @@ def _parse_transform_from_attrs(
     affine.Affine or None
         Parsed transform object, or None if not found
     """
-    if convention_check and not has_convention_declared(attrs, "spatial:"):
+    if convention_check and not has_convention_declared(attrs, "spatial"):
         return None
 
     try:
@@ -192,7 +193,7 @@ def _parse_transform_from_attrs(
 # Writing utilities
 # ============================================================================
 
-_CONVENTION_DICTS = {"proj:": PROJ_CONVENTION, "spatial:": SPATIAL_CONVENTION}
+_CONVENTION_DICTS = {"proj": PROJ_CONVENTION, "spatial": SPATIAL_CONVENTION}
 
 
 def add_convention_declaration(attrs: dict, convention_name: str) -> dict:
@@ -204,7 +205,7 @@ def add_convention_declaration(attrs: dict, convention_name: str) -> dict:
     attrs : dict
         Attributes dictionary to modify in place
     convention_name : str
-        Name of the convention to declare (e.g., "proj:" or "spatial:")
+        Name of the convention to declare (e.g., "proj" or "spatial")
 
     Returns
     -------
@@ -288,7 +289,7 @@ class ZarrConvention:
             Tuple of dimension names, or None if not found
         """
         # Only interpret spatial:* attributes if convention is declared
-        if not has_convention_declared(obj.attrs, "spatial:"):
+        if not has_convention_declared(obj.attrs, "spatial"):
             return None
 
         try:
@@ -331,7 +332,7 @@ class ZarrConvention:
         xarray.Dataset or xarray.DataArray
             Object with CRS written
         """
-        add_convention_declaration(obj.attrs, "proj:")
+        add_convention_declaration(obj.attrs, "proj")
         obj.attrs["proj:wkt2"] = crs.to_wkt(version=WktVersion.WKT2_2019)
         if not propagate_to_variables:
             return obj
@@ -374,7 +375,7 @@ class ZarrConvention:
         xarray.Dataset or xarray.DataArray
             Object with transform written
         """
-        add_convention_declaration(obj.attrs, "spatial:")
+        add_convention_declaration(obj.attrs, "spatial")
         obj.attrs["spatial:transform"] = format_spatial_transform(transform)
         y_dim = obj.rio.y_dim
         x_dim = obj.rio.x_dim
@@ -418,7 +419,8 @@ class ZarrConvention:
             zarr_conventions = [
                 convention
                 for convention in zarr_conventions
-                if convention["name"] not in ("spatial:", "proj:")
+                if convention.get("uuid")
+                not in (SPATIAL_CONVENTION["uuid"], PROJ_CONVENTION["uuid"])
             ]
             if zarr_conventions:
                 attrs["zarr_conventions"] = zarr_conventions
