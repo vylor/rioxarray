@@ -3,7 +3,7 @@ Zarr spatial and proj convention support for rioxarray.
 
 This module provides functions for reading geospatial metadata according to:
 - Zarr spatial convention: https://github.com/zarr-conventions/spatial
-- Zarr geo-proj convention: https://github.com/zarr-conventions/geo-proj
+- Zarr proj convention: https://github.com/zarr-conventions/proj
 """
 
 from typing import Optional, Union
@@ -20,16 +20,16 @@ from rioxarray.crs import crs_from_user_input
 
 # Convention identifiers
 PROJ_CONVENTION = {
-    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/geo-proj/refs/tags/v1/schema.json",
-    "spec_url": "https://github.com/zarr-conventions/geo-proj/blob/v1/README.md",
+    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/proj/refs/tags/v0.1/schema.json",
+    "spec_url": "https://github.com/zarr-conventions/proj/blob/v0.1/README.md",
     "uuid": "f17cb550-5864-4468-aeb7-f3180cfb622f",
     "name": "proj",
     "description": "Coordinate reference system information for geospatial data",
 }
 
 SPATIAL_CONVENTION = {
-    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/spatial/refs/tags/v1/schema.json",
-    "spec_url": "https://github.com/zarr-conventions/spatial/blob/v1/README.md",
+    "schema_url": "https://raw.githubusercontent.com/zarr-conventions/spatial/refs/tags/v0.1/schema.json",
+    "spec_url": "https://github.com/zarr-conventions/spatial/blob/v0.1/README.md",
     "uuid": "689b58e2-cf7b-45e0-9fff-9cfc0883d6b4",
     "name": "spatial",
     "description": "Spatial coordinate information",

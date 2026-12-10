@@ -37,7 +37,7 @@ class Convention(Enum):
     ----------
     - CF Conventions: https://github.com/cf-convention/cf-conventions
     - Zarr spatial convention: https://github.com/zarr-conventions/spatial
-    - Zarr geo-proj convention: https://github.com/zarr-conventions/geo-proj
+    - Zarr proj convention: https://github.com/zarr-conventions/proj
     """
 
     #: Climate and Forecasts convention (default)
@@ -46,5 +46,5 @@ class Convention(Enum):
 
     #: Zarr spatial and proj conventions
     #: https://github.com/zarr-conventions/spatial
-    #: https://github.com/zarr-conventions/geo-proj
+    #: https://github.com/zarr-conventions/proj
     ZARR = "ZARR"
