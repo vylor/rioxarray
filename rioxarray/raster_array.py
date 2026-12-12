@@ -11,6 +11,7 @@ datacube is licensed under the Apache License, Version 2.0:
 """
 
 import copy
+import math
 import os
 from collections.abc import Generator, Hashable, Iterable, Mapping
 from contextlib import contextmanager
@@ -50,6 +51,15 @@ from rioxarray.exceptions import (
 )
 from rioxarray.raster_writer import RasterioWriter, _ensure_nodata_dtype
 from rioxarray.rioxarray import XRasterBase
+
+
+def _pad_coords(origin: float, bound: float, step: float) -> numpy.ndarray:
+    """Extend from a cell center up to, but excluding, the requested bound."""
+    # A fractional resolution can put a center a few ulps inside the bound.
+    # Compute integer offsets before scaling so roundoff cannot add a cell.
+    tolerance = 4 * max(math.ulp(origin), math.ulp(bound), math.ulp(step))
+    stop = (bound - origin) / step
+    return origin + step * numpy.arange(1, stop - tolerance / abs(step))
 
 
 @xarray.register_dataarray_accessor("rio")
@@ -530,45 +540,41 @@ class RasterArray(XRasterBase):
         # pylint: disable=too-many-locals
         left, bottom, right, top = self._internal_bounds()
         resolution_x, resolution_y = self.resolution()
-        y_before = y_after = 0
-        x_before = x_after = 0
-        y_coord: Union[xarray.DataArray, numpy.ndarray] = self._obj[self.y_dim]
-        x_coord: Union[xarray.DataArray, numpy.ndarray] = self._obj[self.x_dim]
+        pad_left, pad_bottom, pad_right, pad_top = _order_bounds(
+            minx=minx,
+            miny=miny,
+            maxx=maxx,
+            maxy=maxy,
+            resolution_x=resolution_x,
+            resolution_y=resolution_y,
+        )
 
-        if top - resolution_y < maxy:
-            new_y_coord: numpy.ndarray = numpy.arange(bottom, maxy, -resolution_y)[::-1]
-            y_before = len(new_y_coord) - len(y_coord)
-            y_coord = new_y_coord
-            top = y_coord[0]
-        if bottom + resolution_y > miny:
-            new_y_coord = numpy.arange(top, miny, resolution_y)
-            y_after = len(new_y_coord) - len(y_coord)
-            y_coord = new_y_coord
-            bottom = y_coord[-1]
-
-        if left - resolution_x > minx:
-            new_x_coord: numpy.ndarray = numpy.arange(right, minx, -resolution_x)[::-1]
-            x_before = len(new_x_coord) - len(x_coord)
-            x_coord = new_x_coord
-            left = x_coord[0]
-        if right + resolution_x < maxx:
-            new_x_coord = numpy.arange(left, maxx, resolution_x)
-            x_after = len(new_x_coord) - len(x_coord)
-            x_coord = new_x_coord
-            right = x_coord[-1]
+        # Extend each end in index order, keeping the original cell centers.
+        x_before = _pad_coords(left, pad_left, -resolution_x)[::-1]
+        x_after = _pad_coords(right, pad_right, resolution_x)
+        y_before = _pad_coords(top, pad_top, -resolution_y)[::-1]
+        y_after = _pad_coords(bottom, pad_bottom, resolution_y)
 
         if constant_values is None:
             constant_values = numpy.nan if self.nodata is None else self.nodata
 
         superset = self._obj.pad(
             pad_width={
-                self.x_dim: (x_before, x_after),
-                self.y_dim: (y_before, y_after),
+                self.x_dim: (len(x_before), len(x_after)),
+                self.y_dim: (len(y_before), len(y_after)),
             },
             constant_values=constant_values,  # type: ignore
         ).rio.set_spatial_dims(x_dim=self.x_dim, y_dim=self.y_dim, inplace=True)
-        superset[self.x_dim] = x_coord
-        superset[self.y_dim] = y_coord
+        for dim, before, after in (
+            (self.x_dim, x_before, x_after),
+            (self.y_dim, y_before, y_after),
+        ):
+            coord = self._obj[dim]
+            superset[dim] = (
+                numpy.concatenate((before, coord, after))
+                if before.size or after.size
+                else coord
+            )
         return superset.rio.write_transform(inplace=True)
 
     def pad_box(
