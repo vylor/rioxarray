@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Support increasing y and decreasing x coordinates in ``rio.pad_xy`` and ``rio.pad_box``.
 - BUG: Fix clipping integer data without nodata (#717)
 
 0.25.2

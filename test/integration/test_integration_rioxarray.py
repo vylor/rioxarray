@@ -265,6 +265,35 @@ def modis_clip(request, tmpdir):
     )
 
 
+@pytest.mark.parametrize("x_step", [1, -1])
+@pytest.mark.parametrize("y_step", [-1, 1])
+def test_pad_box_axis_order(x_step, y_step):
+    source = (
+        xarray.DataArray(
+            numpy.arange(12).reshape(3, 4),
+            dims=("y", "x"),
+            coords={
+                "x": numpy.arange(4)[::x_step] + 0.5,
+                "y": numpy.arange(3)[::y_step] + 0.5,
+            },
+        )
+        .rio.write_crs(4326)
+        .rio.write_nodata(-1)
+    )
+
+    padded = source.rio.pad_box(-2, -1, 5, 5)
+
+    assert padded.rio.bounds() == (-2, -1, 5, 5)
+    assert padded.rio.resolution() == (x_step, y_step)
+    assert padded.rio.crs == source.rio.crs
+    expected = source.reindex(
+        x=numpy.arange(-2, 5)[::x_step] + 0.5,
+        y=numpy.arange(-1, 5)[::y_step] + 0.5,
+        fill_value=-1,
+    )
+    xarray.testing.assert_equal(padded, expected)
+
+
 def test_pad_box(modis_clip):
     if isinstance(modis_clip["open"], partial):
         # SKIP: parse_coodinates=False is not supported
