@@ -11,6 +11,7 @@ datacube is licensed under the Apache License, Version 2.0:
 """
 
 import copy
+import math
 import os
 from collections.abc import Generator, Hashable, Iterable, Mapping
 from contextlib import contextmanager
@@ -50,6 +51,15 @@ from rioxarray.exceptions import (
 )
 from rioxarray.raster_writer import RasterioWriter, _ensure_nodata_dtype
 from rioxarray.rioxarray import XRasterBase
+
+
+def _pad_coords(origin: float, bound: float, step: float) -> numpy.ndarray:
+    """Extend from a cell center up to, but excluding, the requested bound."""
+    # A fractional resolution can put a center a few ulps inside the bound.
+    # Compute integer offsets before scaling so roundoff cannot add a cell.
+    tolerance = 4 * max(math.ulp(origin), math.ulp(bound), math.ulp(step))
+    stop = (bound - origin) / step
+    return origin + step * numpy.arange(1, stop - tolerance / abs(step))
 
 
 @xarray.register_dataarray_accessor("rio")
@@ -540,10 +550,10 @@ class RasterArray(XRasterBase):
         )
 
         # Extend each end in index order, keeping the original cell centers.
-        x_before = numpy.arange(left - resolution_x, pad_left, -resolution_x)[::-1]
-        x_after = numpy.arange(right + resolution_x, pad_right, resolution_x)
-        y_before = numpy.arange(top - resolution_y, pad_top, -resolution_y)[::-1]
-        y_after = numpy.arange(bottom + resolution_y, pad_bottom, resolution_y)
+        x_before = _pad_coords(left, pad_left, -resolution_x)[::-1]
+        x_after = _pad_coords(right, pad_right, resolution_x)
+        y_before = _pad_coords(top, pad_top, -resolution_y)[::-1]
+        y_after = _pad_coords(bottom, pad_bottom, resolution_y)
 
         if constant_values is None:
             constant_values = numpy.nan if self.nodata is None else self.nodata
