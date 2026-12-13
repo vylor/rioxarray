@@ -291,3 +291,109 @@ def test_merge_datasets__preserve_dimension_names():
         for data_var in mda.data_vars:
             assert_almost_equal(merged[data_var].sum(), mda[data_var].sum())
         assert merged.rio.crs == mda.rio.crs
+
+
+@pytest.mark.parametrize("squeeze", [True, False])
+def test_merge_arrays__bounds_unaligned(squeeze):
+    import numpy
+    from rasterio.io import MemoryFile
+    from rasterio.merge import merge as rio_merge
+    from rasterio.transform import from_origin
+
+    # Build 4 contiguous 10x10 tiles forming a 20x20 grid (x: 0..100, y: 0..100, res=5)
+    full = numpy.arange(400, dtype=numpy.float32).reshape(1, 20, 20)
+    tile_specs = [
+        (full[:, :10, :10], from_origin(0.0, 100.0, 5.0, 5.0)),
+        (full[:, 10:, :10], from_origin(0.0, 50.0, 5.0, 5.0)),
+        (full[:, :10, 10:], from_origin(50.0, 100.0, 5.0, 5.0)),
+        (full[:, 10:, 10:], from_origin(50.0, 50.0, 5.0, 5.0)),
+    ]
+    bounds = (26.0788, 24.0014, 73.6988, 72.6188)
+
+    memfiles = []
+    srcs = []
+    opened = []
+    arrays = []
+    try:
+        for data, transform in tile_specs:
+            memfile = MemoryFile()
+            memfiles.append(memfile)
+            with memfile.open(
+                driver="GTiff",
+                height=10,
+                width=10,
+                count=1,
+                dtype="float32",
+                crs="EPSG:32631",
+                transform=transform,
+                nodata=-9999.0,
+            ) as dst:
+                dst.write(data)
+            src = memfile.open()
+            srcs.append(src)
+            da = open_rasterio(src)
+            opened.append(da)
+            arrays.append(da.squeeze() if squeeze else da)
+
+        expected, expected_transform = rio_merge(srcs, bounds=bounds)
+        merged = merge_arrays(arrays, bounds=bounds)
+
+        assert_almost_equal(tuple(merged.rio.transform()), tuple(expected_transform))
+        expected_values = expected[0] if squeeze else expected
+        assert numpy.array_equal(merged.values, expected_values)
+    finally:
+        for da in opened:
+            da.close()
+        for src in srcs:
+            src.close()
+        for memfile in memfiles:
+            memfile.close()
+
+
+def test_merge_arrays__bounds_sliver_and_subpixel():
+    import numpy
+    from rasterio.io import MemoryFile
+    from rasterio.merge import merge as rio_merge
+    from rasterio.transform import from_origin
+
+    from rioxarray.merge import RasterioDatasetDuck
+
+    data = numpy.arange(100, dtype=numpy.float32).reshape(1, 10, 10)
+    with MemoryFile() as memfile:
+        with memfile.open(
+            driver="GTiff",
+            height=10,
+            width=10,
+            count=1,
+            dtype="float32",
+            crs="EPSG:32631",
+            transform=from_origin(0.0, 10.0, 1.0, 1.0),
+            nodata=-9999.0,
+        ) as dst:
+            dst.write(data)
+        with memfile.open() as src, open_rasterio(src) as da:
+            # Sub-pixel offset where isel_window shape equals out_shape
+            subpixel_bounds = (0.6, 0.0, 10.0, 10.0)
+            expected_sub, _ = rio_merge([src], bounds=subpixel_bounds, res=(0.94, 1.0))
+            duck_sub, _ = rio_merge(
+                [RasterioDatasetDuck(da)], bounds=subpixel_bounds, res=(0.94, 1.0)
+            )
+            assert numpy.array_equal(duck_sub, expected_sub)
+
+            # Bounds shifted past source extent with non-aligned left edge
+            shifted_bounds = (0.6, 0.0, 10.6, 10.0)
+            expected_shift, _ = rio_merge([src], bounds=shifted_bounds)
+            merged_shift = merge_arrays([da], bounds=shifted_bounds)
+            assert numpy.array_equal(merged_shift.values, expected_shift)
+
+            # Sliver overlap (< 0.5 pixel) produces a zero-width window read
+            sliver_bounds = (9.7, 0.0, 12.0, 10.0)
+            expected_sliv, _ = rio_merge([src], bounds=sliver_bounds)
+            merged_sliv = merge_arrays([da], bounds=sliver_bounds)
+            assert numpy.array_equal(merged_sliv.values, expected_sliv)
+
+            # merge_datasets with non-aligned bounds
+            ds_bounds = (2.3, 1.7, 8.1, 7.4)
+            expected_ds, _ = rio_merge([src], bounds=ds_bounds)
+            merged_ds = merge_datasets([da.to_dataset(name="var")], bounds=ds_bounds)
+            assert numpy.array_equal(merged_ds["var"].values, expected_ds)

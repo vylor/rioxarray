@@ -3,12 +3,16 @@ This module allows you to merge xarray Datasets/DataArrays
 geospatially with the `rasterio.merge` module.
 """
 
+import math
 from collections.abc import Sequence
-from typing import Callable, Optional, Union
+from typing import Callable, Optional, Union, cast
 
 import numpy
+from affine import Affine
 from rasterio.crs import CRS
+from rasterio.enums import Resampling
 from rasterio.merge import merge as _rio_merge
+from rasterio.windows import transform as _window_transform
 from xarray import DataArray, Dataset, IndexVariable
 
 from rioxarray._convention._core import clean_convention
@@ -47,43 +51,66 @@ class RasterioDatasetDuck:
         # pylint: disable=unused-argument
         return None
 
-    def read(self, window, out_shape, *args, **kwargs) -> numpy.ma.MaskedArray:
+    def read(
+        self,
+        window,
+        out_shape,
+        *args,
+        resampling: Union[Resampling, str] = Resampling.nearest,
+        **kwargs,
+    ) -> numpy.ma.MaskedArray:
         # pylint: disable=unused-argument
         """
         This method is meant to be used by the rasterio.merge.merge function.
         """
-        data_window = self._xds.rio.isel_window(window)
-        if data_window.shape != out_shape:
-            # in this section, the data is geographically the same
-            # however it is not the same dimensions as requested
-            # so need to resample to the requested shape
-            if len(out_shape) == 3:
-                _, out_height, out_width = out_shape
-            else:
-                out_height, out_width = out_shape
-            data_window = self._xds.rio.reproject(
-                self._xds.rio.crs,
-                transform=self.transform,
-                shape=(out_height, out_width),
-            )
+        if len(out_shape) == 3:
+            _, out_height, out_width = out_shape
+        else:
+            out_height, out_width = out_shape
 
-        nodata = self.nodatavals[0]
-        mask = False
-        fill_value = None
-        if nodata is not None and numpy.isnan(nodata):
-            mask = numpy.isnan(data_window)
-        elif nodata is not None:
-            mask = data_window == nodata
-            fill_value = nodata
+        if out_height == 0 or out_width == 0:
+            return numpy.ma.empty(out_shape, dtype=self.dtypes[0])
+
+        data_window = cast(DataArray, self._xds.rio.isel_window(window))
+        col_start = 0 if window.col_off < 0 else math.floor(window.col_off)
+        row_start = 0 if window.row_off < 0 else math.floor(window.row_off)
+        is_exact_grid = (
+            data_window.shape[-2:] == (out_height, out_width)
+            and numpy.isclose(window.col_off, col_start)
+            and numpy.isclose(window.row_off, row_start)
+            and numpy.isclose(window.width, out_width)
+            and numpy.isclose(window.height, out_height)
+        )
+        if not is_exact_grid:
+            # Resample the requested window to the target output shape/transform
+            dst_transform = _window_transform(window, self.transform) @ Affine.scale(
+                window.width / out_width, window.height / out_height
+            )
+            data_window = data_window.rio.reproject(
+                self._xds.rio.crs,
+                transform=dst_transform,
+                shape=(out_height, out_width),
+                resampling=resampling,
+            )
 
         # make sure the returned shape matches
         # the expected shape. This can be the case
         # when the xarray dataset was squeezed to 2D beforehand
-        if len(out_shape) == 3 and len(data_window.shape) == 2:
-            data_window = data_window.values.reshape((1, out_height, out_width))
+        data_values: numpy.ndarray = data_window.values
+        if len(out_shape) == 3 and len(data_values.shape) == 2:
+            data_values = data_values.reshape((1, out_height, out_width))
+
+        nodata = self.nodatavals[0]
+        mask: Union[bool, numpy.ndarray] = False
+        fill_value = None
+        if nodata is not None and numpy.isnan(nodata):
+            mask = numpy.isnan(data_values)
+        elif nodata is not None:
+            mask = data_values == nodata
+            fill_value = nodata
 
         return numpy.ma.array(
-            data_window, mask=mask, fill_value=fill_value, dtype=self.dtypes[0]
+            data_values, mask=mask, fill_value=fill_value, dtype=self.dtypes[0]
         )
 
 

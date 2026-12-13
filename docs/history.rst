@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Fix merging arrays with ``bounds`` not aligned to source pixel grid (#859)
 - BUG: Fix clipping integer data without nodata (#717)
 
 0.25.2
