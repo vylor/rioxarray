@@ -4,6 +4,7 @@ History
 Latest
 ------
 - BUG: Fix clipping integer data without nodata (#717)
+- BUG: Compute ``rio.bounds()`` from the raster footprint on rotated and sheared grids (#847).
 
 0.25.2
 ------
