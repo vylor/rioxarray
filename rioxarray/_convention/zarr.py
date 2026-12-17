@@ -12,7 +12,10 @@ import rasterio.crs
 import rasterio.transform
 import xarray
 from affine import Affine
+from rasterio.enums import WktVersion
 
+from rioxarray._convention._base import XDataT
+from rioxarray._spatial_utils import _has_spatial_dims
 from rioxarray.crs import crs_from_user_input
 
 # Convention identifiers
@@ -305,6 +308,7 @@ class ZarrConvention:
         cls,
         obj: Union[xarray.Dataset, xarray.DataArray],
         crs: rasterio.crs.CRS,
+        propagate_to_variables: bool = False,
         **kwargs,
     ) -> Union[xarray.Dataset, xarray.DataArray]:
         """
@@ -316,6 +320,8 @@ class ZarrConvention:
             Object to write CRS to
         crs : rasterio.crs.CRS
             CRS to write
+        propagate_to_variables : bool, default False
+            If True, propagate the CRS to dataset data variables with spatial dimensions.
         **kwargs
             Additional convention-specific parameters (e.g., grid_mapping_name for CF;
             silently ignored here)
@@ -326,15 +332,26 @@ class ZarrConvention:
             Object with CRS written
         """
         add_convention_declaration(obj.attrs, "proj:")
-        obj.attrs["proj:wkt2"] = crs.to_wkt()
+        obj.attrs["proj:wkt2"] = crs.to_wkt(version=WktVersion.WKT2_2019)
+        if not propagate_to_variables:
+            return obj
+        for data_var in getattr(obj, "data_vars", ()):
+            if not _has_spatial_dims(obj, var=data_var):
+                continue
+            cls.write_crs(
+                obj[data_var],
+                crs=crs,
+                **kwargs,
+            )
         return obj
 
     @classmethod
-    def write_transform(  # pylint: disable=unused-argument
+    def write_transform(
         cls,
         obj: Union[xarray.Dataset, xarray.DataArray],
         *,
         transform: Affine,
+        propagate_to_variables: bool = False,
         **kwargs,
     ) -> Union[xarray.Dataset, xarray.DataArray]:
         """
@@ -346,6 +363,8 @@ class ZarrConvention:
             Object to write transform to
         transform : affine.Affine
             Transform to write
+        propagate_to_variables : bool, default False
+            If True, propagate the transform to dataset data variables with spatial dimensions.
         **kwargs
             Additional convention-specific parameters (e.g., grid_mapping_name for CF;
             silently ignored here)
@@ -368,4 +387,49 @@ class ZarrConvention:
         )
         obj.attrs["spatial:bbox"] = [left, bottom, right, top]
         obj.attrs["spatial:registration"] = "pixel"
+        if not propagate_to_variables:
+            return obj
+        for data_var in getattr(obj, "data_vars", ()):
+            if not _has_spatial_dims(obj, var=data_var):
+                continue
+            cls.write_transform(
+                obj[data_var],
+                transform=transform,
+                **kwargs,
+            )
+        return obj
+
+    @classmethod
+    def clean_attrs(cls, attrs: dict) -> dict:
+        """
+        Retrieve attributes from an xarray object with GeoZarr attributes removed.
+
+        Parameters
+        ----------
+        attrs : dict
+            Attributes to clean
+        """
+        attrs = {
+            name: value
+            for name, value in attrs.items()
+            if not name.startswith(("spatial:", "proj:"))
+        }
+        if (zarr_conventions := attrs.pop("zarr_conventions", None)) is not None:
+            zarr_conventions = [
+                convention
+                for convention in zarr_conventions
+                if convention["name"] not in ("spatial:", "proj:")
+            ]
+            if zarr_conventions:
+                attrs["zarr_conventions"] = zarr_conventions
+        return attrs
+
+    @classmethod
+    def clean_encoding(cls, encoding: dict) -> dict:
+        """Retrieve encoding from an xarray object with GeoZarr attributes removed."""
+        return encoding
+
+    @classmethod
+    def clean_vars(cls, obj: XDataT) -> XDataT:
+        """Remove GeoZarr variables from an xarray object."""
         return obj

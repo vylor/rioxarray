@@ -1013,6 +1013,89 @@ def test_bounds_of_sliced_axis_coordinates_with_rounding_noise(
         assert cropped.rio.bounds(recalc=True) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("recalc", [False, True])
+@pytest.mark.parametrize(
+    ("slices", "expected"),
+    [
+        ({"x": slice(1, 3)}, (12, 14, 16.0000002, 20)),
+        ({"x": slice(1, 3), "y": slice(1, 2)}, (12.0000001, 14, 16.0000002, 17)),
+    ],
+)
+def test_bounds_of_cropped_rectilinear_shear(tmp_path, recalc, slices, expected):
+    transform = Affine(2, 1e-7, 10, 0, -3, 20)
+    path = tmp_path / "rectilinear-shear.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=3,
+        height=2,
+        count=1,
+        dtype="uint8",
+        transform=transform,
+    ) as dataset:
+        dataset.write(numpy.zeros((2, 3), dtype="uint8"), 1)
+
+    with rioxarray.open_rasterio(path) as grid:
+        assert grid.x.dims == ("x",)
+        assert grid.y.dims == ("y",)
+        cropped = grid.isel(slices)
+        assert cropped.rio.bounds(recalc=recalc) == pytest.approx(
+            expected, rel=0, abs=1e-12
+        )
+
+
+@pytest.mark.parametrize("recalc", [False, True])
+@pytest.mark.parametrize(
+    ("transform", "slices", "expected"),
+    [
+        (
+            Affine(2e-6, 0, 10, 3e-6, -2e-6, 20),
+            {"x": slice(1, 3)},
+            (10.000002, 19.999999, 10.000006, 20.000009),
+        ),
+        (
+            Affine(2e-6, 0, 10, 3e-6, -2e-6, 20),
+            {"x": slice(1, 3), "y": slice(1, 2)},
+            (10.000002, 19.999999, 10.000006, 20.000007),
+        ),
+        (
+            Affine(2e-6, 3e-6, 10, 0, -2e-6, 20),
+            {"y": slice(1, 2)},
+            (10.000003, 19.999996, 10.000012, 19.999998),
+        ),
+        (
+            Affine(2e-6, 3e-6, 10, 0, -2e-6, 20),
+            {"x": slice(1, 3), "y": slice(1, 2)},
+            (10.000005, 19.999996, 10.000012, 19.999998),
+        ),
+    ],
+)
+def test_bounds_of_cropped_tiny_rectilinear_shear(
+    tmp_path, recalc, transform, slices, expected
+):
+    path = tmp_path / "tiny-rectilinear-shear.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=3,
+        height=2,
+        count=1,
+        dtype="uint8",
+        transform=transform,
+    ) as dataset:
+        dataset.write(numpy.zeros((2, 3), dtype="uint8"), 1)
+
+    with rioxarray.open_rasterio(path) as grid:
+        assert grid.x.dims == ("x",)
+        assert grid.y.dims == ("y",)
+        cropped = grid.isel(slices)
+        assert cropped.rio.bounds(recalc=recalc) == pytest.approx(
+            expected, rel=0, abs=1e-12
+        )
+
+
 @pytest.mark.parametrize("parse_coordinates", [False, True])
 @pytest.mark.parametrize(
     "transform",
@@ -1024,6 +1107,7 @@ def test_bounds_of_sliced_axis_coordinates_with_rounding_noise(
         Affine.rotation(30) @ Affine.scale(2, -3),
         Affine(0, -1e-6, 10, 1e-6, 0, 20),
         Affine(2e-6, 5e-7, 10, 3e-7, -3e-6, 20),
+        Affine(2e-6, 3e-6, 10, 3e-6, -2e-6, 20),
     ],
 )
 def test_bounds_from_offset_footprint(tmp_path, transform, parse_coordinates):

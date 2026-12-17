@@ -511,6 +511,24 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "dylanpulver",
+      "name": "Dylan Pulver",
+      "avatar_url": "https://avatars.githubusercontent.com/u/35541198?v=4",
+      "profile": "https://dylanpulver.com/",
+      "contributions": [
+        "doc"
+      ]
+    },
+    {
+      "login": "pjonsson",
+      "name": "Peter A. Jonsson",
+      "avatar_url": "https://avatars.githubusercontent.com/u/2082449?v=4",
+      "profile": "http://community.haskell.org/~pj",
+      "contributions": [
+        "doc"
+      ]
     }
   ],
   "contributorsPerLine": 7

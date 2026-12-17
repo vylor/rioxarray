@@ -3,8 +3,21 @@ History
 
 Latest
 ------
+- BUG: Fix clipping integer data without nodata (#717)
 - BUG: Compute ``rio.bounds()`` from the raster footprint on rotated and sheared grids (#847).
 
+0.25.2
+------
+- BUG: Preserve the transform when writing the CRS (#970)
+
+0.25.1
+------
+- BUG: Remove convention metadata before applying new metadata (#966)
+
+0.25.0
+------
+- ENH: Add ``propagate_to_variables`` option to ``ZarrConvention.write_crs`` and ``ZarrConvention.write_transform`` (#965)
+- BUG: Write WKT2 to Zarr (#961)
 
 0.24.0
 ------
