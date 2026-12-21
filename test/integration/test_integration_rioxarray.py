@@ -2346,6 +2346,23 @@ def test_reproject_default_nodata(dtype, expected_nodata):
         assert test_da.rio.reproject(4326).rio.nodata == expected_nodata
 
 
+def test_reproject__nodata_overrides_source_nodata():
+    test_da = (
+        xarray.DataArray(
+            numpy.array([[1, 2, -1], [4, 5, 6]], dtype="int16"),
+            dims=("y", "x"),
+            coords={"x": [0.5, 1.5, 2.5], "y": [1.5, 0.5]},
+        )
+        .rio.write_crs("EPSG:4326")
+        .rio.write_nodata(-1)
+    )
+    reprojected = test_da.rio.reproject(
+        "EPSG:4326", transform=Affine(1, 0, 0, 0, -1, 2), shape=(2, 4), nodata=-9
+    )
+    assert_array_equal(reprojected.values, [[1, 2, -9, -9], [4, 5, 6, -9]])
+    assert reprojected.rio.nodata == -9
+
+
 def test_get_crs_dataset():
     test_ds = xarray.Dataset()
     test_ds = test_ds.rio.write_crs(4326)
