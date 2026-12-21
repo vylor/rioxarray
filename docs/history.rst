@@ -4,6 +4,7 @@ History
 Latest
 ------
 - BUG: Fix clipping integer data without nodata (#717)
+- BUG: Write the requested ``nodata`` as the ``_FillValue`` in ``rio.reproject``
 
 0.25.2
 ------

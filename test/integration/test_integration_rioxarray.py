@@ -1361,6 +1361,8 @@ def test_reproject_match__pass_nodata(modis_reproject_match__passed_nodata):
         #     mds_repr.to_netcdf(
         #         os.path.join(TEST_COMPARE_DATA_DIR, modis_reproject_match__passed_nodata["compare"])
         #     )
+        # the compare file stores the source _FillValue
+        _mod_attr(mdc, "_FillValue", val=-9999)
         # test
         _assert_xarrays_equal(mds_repr, mdc)
 
