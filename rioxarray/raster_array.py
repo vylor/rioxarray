@@ -738,6 +738,7 @@ class RasterArray(XRasterBase):
                     maxy=maxy + abs(resolution_y) / 2.0,
                     auto_expand=int(auto_expand) + 1,
                     auto_expand_limit=auto_expand_limit,
+                    allow_one_dimensional_raster=allow_one_dimensional_raster,
                 )
             if window_error:
                 raise window_error

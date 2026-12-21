@@ -7,6 +7,7 @@ from rasterio.crs import CRS
 
 from rioxarray import set_options
 from rioxarray.enum import Convention
+from rioxarray.exceptions import OneDimensionalRaster
 
 
 def test_reproject_cf_to_zarr_conventions():
@@ -165,3 +166,21 @@ def test_clip__integer_without_nodata(dtype, expected_nodata):
     expected = numpy.full((2, 2), expected_nodata, dtype=dtype)
     expected[0, :] = [1, 2]
     numpy.testing.assert_array_equal(clipped.values, expected)
+
+
+def test_clip_box_auto_expand_allows_single_column():
+    data = xarray.DataArray(
+        [[1, 2], [3, 4]],
+        dims=["y", "x"],
+        coords={"y": [1.5, 0.5], "x": [0.5, 1.5]},
+    )
+    data.rio.write_crs(4326, inplace=True)
+    # The box is just west of the raster. Expanding it reaches only the first column.
+    bounds = (-1, 0, -0.25, 2)
+    with pytest.raises(OneDimensionalRaster):
+        data.rio.clip_box(*bounds, auto_expand=True)
+
+    clipped = data.rio.clip_box(
+        *bounds, auto_expand=True, allow_one_dimensional_raster=True
+    )
+    xarray.testing.assert_equal(clipped, data.isel(x=slice(0, 1)))
