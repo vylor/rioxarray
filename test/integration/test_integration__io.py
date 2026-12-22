@@ -27,7 +27,7 @@ from xarray import DataArray
 from xarray.testing import assert_allclose, assert_equal, assert_identical
 
 import rioxarray
-from rioxarray._io import build_subdataset_filter
+from rioxarray._io import _subdataset_groups_to_dataset, build_subdataset_filter
 from rioxarray.rioxarray import DEFAULT_GRID_MAP
 from test.conftest import (
     GDAL_GE_3_11,
@@ -251,6 +251,27 @@ def test_open_group_filter(open_rasterio):
             "sur_refl_b06_1",
             "sur_refl_b07_1",
         ]
+
+
+def test_subdataset_groups_to_dataset__close():
+    closed = []
+
+    def _data_array(name, size):
+        data_array = DataArray(numpy.zeros(size), dims="x", name=name)
+        data_array.set_close(lambda: closed.append(name))
+        return data_array
+
+    first, second = _subdataset_groups_to_dataset(
+        dim_groups={
+            (2,): {"first": _data_array("first", 2)},
+            (3,): {"second": _data_array("second", 3)},
+        },
+        global_tags={},
+    )
+    first.close()
+    assert closed == ["first"]
+    second.close()
+    assert closed == ["first", "second"]
 
 
 def test_open_group_load_attrs(open_rasterio):
