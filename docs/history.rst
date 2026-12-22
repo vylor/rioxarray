@@ -1,7 +1,7 @@
 History
 =======
 
-Latest
+0.25.3
 ------
 - BUG: Preserve ``allow_one_dimensional_raster`` when ``rio.clip_box`` retries with expanded bounds (#985)
 - BUG: Fix clipping integer data without nodata (#717)
