@@ -1,6 +1,7 @@
 """Unit tests for the Zarr convention module."""
 
 import numpy as np
+import pytest
 import xarray as xr
 from affine import Affine
 from rasterio.crs import CRS
@@ -15,13 +16,13 @@ def test_has_convention_declared__proj():
     attrs = {
         "zarr_conventions": [
             {
-                "name": "proj:",
+                "name": "proj",
                 "uuid": "f17cb550-5864-4468-aeb7-f3180cfb622f",
             }
         ]
     }
-    assert zarr.has_convention_declared(attrs, "proj:") is True
-    assert zarr.has_convention_declared(attrs, "spatial:") is False
+    assert zarr.has_convention_declared(attrs, "proj") is True
+    assert zarr.has_convention_declared(attrs, "spatial") is False
 
 
 def test_has_convention_declared__spatial():
@@ -29,32 +30,43 @@ def test_has_convention_declared__spatial():
     attrs = {
         "zarr_conventions": [
             {
-                "name": "spatial:",
+                "name": "spatial",
                 "uuid": "689b58e2-cf7b-45e0-9fff-9cfc0883d6b4",
             }
         ]
     }
-    assert zarr.has_convention_declared(attrs, "spatial:") is True
-    assert zarr.has_convention_declared(attrs, "proj:") is False
+    assert zarr.has_convention_declared(attrs, "spatial") is True
+    assert zarr.has_convention_declared(attrs, "proj") is False
+
+
+@pytest.mark.parametrize("name", ["proj", "proj:", None])
+def test_has_convention_declared__uuid(name):
+    """The uuid identifies the convention, whatever the name is."""
+    convention = {"uuid": "f17cb550-5864-4468-aeb7-f3180cfb622f"}
+    if name is not None:
+        convention["name"] = name
+    attrs = {"zarr_conventions": [convention]}
+    assert zarr.has_convention_declared(attrs, "proj") is True
+    assert zarr.has_convention_declared(attrs, "spatial") is False
 
 
 def test_has_convention_declared__not_declared():
     """Test when no convention is declared."""
     attrs = {}
-    assert zarr.has_convention_declared(attrs, "proj:") is False
-    assert zarr.has_convention_declared(attrs, "spatial:") is False
+    assert zarr.has_convention_declared(attrs, "proj") is False
+    assert zarr.has_convention_declared(attrs, "spatial") is False
 
 
 def test_get_declared_conventions():
     """Test getting all declared conventions."""
     attrs = {
         "zarr_conventions": [
-            {"name": "proj:", "uuid": "test-uuid-1"},
-            {"name": "spatial:", "uuid": "test-uuid-2"},
+            {"name": "proj", "uuid": "test-uuid-1"},
+            {"name": "spatial", "uuid": "test-uuid-2"},
         ]
     }
     declared = zarr.get_declared_conventions(attrs)
-    assert declared == {"proj:", "spatial:"}
+    assert declared == {"proj", "spatial"}
 
 
 def test_parse_spatial_transform():
@@ -186,15 +198,15 @@ def test_format_spatial_transform():
 def test_add_convention_declaration():
     """Test adding a convention declaration to empty attrs."""
     attrs = {}
-    zarr.add_convention_declaration(attrs, "proj:")
-    assert zarr.has_convention_declared(attrs, "proj:") is True
+    zarr.add_convention_declaration(attrs, "proj")
+    assert zarr.has_convention_declared(attrs, "proj") is True
 
 
 def test_add_convention_declaration__idempotent():
     """Test that duplicate declarations are not added."""
     attrs = {}
-    zarr.add_convention_declaration(attrs, "proj:")
-    zarr.add_convention_declaration(attrs, "proj:")
+    zarr.add_convention_declaration(attrs, "proj")
+    zarr.add_convention_declaration(attrs, "proj")
     assert len(attrs["zarr_conventions"]) == 1
 
 
@@ -208,7 +220,7 @@ def test_write_crs():
     data = xr.DataArray(np.random.rand(10, 10), dims=["y", "x"])
     crs = CRS.from_epsg(4326)
     result = ZarrConvention.write_crs(data, crs=crs)
-    assert zarr.has_convention_declared(result.attrs, "proj:") is True
+    assert zarr.has_convention_declared(result.attrs, "proj") is True
     assert "proj:wkt2" in result.attrs
     assert CRS.from_wkt(result.attrs["proj:wkt2"]) == crs
 
@@ -222,7 +234,7 @@ def test_write_crs__dataset():
     )
     crs = CRS.from_epsg(4326)
     result = ZarrConvention.write_crs(data, crs=crs)
-    assert zarr.has_convention_declared(result.attrs, "proj:") is True
+    assert zarr.has_convention_declared(result.attrs, "proj") is True
     assert "proj:wkt2" in result.attrs
     assert CRS.from_wkt(result.attrs["proj:wkt2"]) == crs
     for variable in result.data_vars.values():
@@ -238,7 +250,7 @@ def test_write_crs__dataset__propagate_to_variables():
     )
     crs = CRS.from_epsg(4326)
     result = ZarrConvention.write_crs(data, crs=crs, propagate_to_variables=True)
-    assert zarr.has_convention_declared(result.attrs, "proj:") is True
+    assert zarr.has_convention_declared(result.attrs, "proj") is True
     assert "proj:wkt2" in result.attrs
     assert CRS.from_wkt(result.attrs["proj:wkt2"]) == crs
     for variable in result.data_vars.values():
@@ -267,7 +279,7 @@ def test_write_transform():
     data = xr.DataArray(np.random.rand(10, 20), dims=["y", "x"])
     transform = Affine(1.0, 0.0, 100.0, 0.0, -1.0, 200.0)
     result = ZarrConvention.write_transform(data, transform=transform)
-    assert zarr.has_convention_declared(result.attrs, "spatial:") is True
+    assert zarr.has_convention_declared(result.attrs, "spatial") is True
     assert result.attrs["spatial:transform"] == [1.0, 0.0, 100.0, 0.0, -1.0, 200.0]
     assert result.attrs["spatial:dimensions"] == ["y", "x"]
     assert result.attrs["spatial:shape"] == [10, 20]
@@ -293,7 +305,7 @@ def test_write_transform__dataset():
     )
     transform = Affine(1.0, 0.0, 100.0, 0.0, -1.0, 200.0)
     result = ZarrConvention.write_transform(data, transform=transform)
-    assert zarr.has_convention_declared(result.attrs, "spatial:") is True
+    assert zarr.has_convention_declared(result.attrs, "spatial") is True
     assert result.attrs["spatial:transform"] == [1.0, 0.0, 100.0, 0.0, -1.0, 200.0]
     assert result.attrs["spatial:dimensions"] == ["y", "x"]
     assert result.attrs["spatial:shape"] == [10, 20]
@@ -314,7 +326,7 @@ def test_write_transform__dataset__propagate_to_variables():
     result = ZarrConvention.write_transform(
         data, transform=transform, propagate_to_variables=True
     )
-    assert zarr.has_convention_declared(result.attrs, "spatial:") is True
+    assert zarr.has_convention_declared(result.attrs, "spatial") is True
     assert result.attrs["spatial:transform"] == [1.0, 0.0, 100.0, 0.0, -1.0, 200.0]
     assert result.attrs["spatial:dimensions"] == ["y", "x"]
     assert result.attrs["spatial:shape"] == [10, 20]
