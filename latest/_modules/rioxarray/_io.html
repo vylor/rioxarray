@@ -93,6 +93,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">defaultdict</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Hashable</span><span class="p">,</span> <span class="n">Iterable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">partial</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span>
@@ -847,6 +848,14 @@
     <span class="k">return</span> <span class="n">dataset_to_clean</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_ds_close</span><span class="p">(</span><span class="n">data_vars</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Hashable</span><span class="p">,</span> <span class="n">DataArray</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Close files associated with the given data variables.</span>
+<span class="sd">    """</span>
+    <span class="k">for</span> <span class="n">data_var</span> <span class="ow">in</span> <span class="n">data_vars</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
+        <span class="n">data_var</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_subdataset_groups_to_dataset</span><span class="p">(</span>
     <span class="o">*</span><span class="p">,</span> <span class="n">dim_groups</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Hashable</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="n">Hashable</span><span class="p">,</span> <span class="n">DataArray</span><span class="p">]],</span> <span class="n">global_tags</span><span class="p">:</span> <span class="nb">dict</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dataset</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Dataset</span><span class="p">]]:</span>
@@ -856,13 +865,7 @@
             <span class="n">dataset_group</span> <span class="o">=</span> <span class="n">_pop_global_netcdf_attrs_from_vars</span><span class="p">(</span>
                 <span class="n">Dataset</span><span class="p">(</span><span class="n">dim_group</span><span class="p">,</span> <span class="n">attrs</span><span class="o">=</span><span class="n">global_tags</span><span class="p">)</span>
             <span class="p">)</span>
-
-            <span class="k">def</span><span class="w"> </span><span class="nf">_ds_close</span><span class="p">():</span>
-                <span class="c1"># pylint: disable=cell-var-from-loop</span>
-                <span class="k">for</span> <span class="n">data_var</span> <span class="ow">in</span> <span class="n">dim_group</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
-                    <span class="n">data_var</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-
-            <span class="n">dataset_group</span><span class="o">.</span><span class="n">set_close</span><span class="p">(</span><span class="n">_ds_close</span><span class="p">)</span>
+            <span class="n">dataset_group</span><span class="o">.</span><span class="n">set_close</span><span class="p">(</span><span class="n">partial</span><span class="p">(</span><span class="n">_ds_close</span><span class="p">,</span> <span class="n">data_vars</span><span class="o">=</span><span class="n">dim_group</span><span class="p">))</span>
             <span class="n">dataset</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">dataset_group</span><span class="p">)</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
             <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
@@ -961,12 +964,7 @@
             <span class="o">.</span><span class="n">drop_vars</span><span class="p">(</span><span class="s2">"band"</span><span class="p">)</span>  <span class="c1"># type: ignore</span>
         <span class="p">)</span>
     <span class="n">dataset</span> <span class="o">=</span> <span class="n">Dataset</span><span class="p">(</span><span class="n">data_vars</span><span class="p">,</span> <span class="n">attrs</span><span class="o">=</span><span class="n">global_tags</span><span class="p">)</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_ds_close</span><span class="p">():</span>
-        <span class="k">for</span> <span class="n">data_var</span> <span class="ow">in</span> <span class="n">data_vars</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
-            <span class="n">data_var</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-
-    <span class="n">dataset</span><span class="o">.</span><span class="n">set_close</span><span class="p">(</span><span class="n">_ds_close</span><span class="p">)</span>
+    <span class="n">dataset</span><span class="o">.</span><span class="n">set_close</span><span class="p">(</span><span class="n">partial</span><span class="p">(</span><span class="n">_ds_close</span><span class="p">,</span> <span class="n">data_vars</span><span class="o">=</span><span class="n">data_vars</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">dataset</span>
 
 
