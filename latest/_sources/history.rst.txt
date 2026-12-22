@@ -1,6 +1,9 @@
 History
 =======
 
+Latest
+------
+
 0.25.3
 ------
 - BUG: Preserve ``allow_one_dimensional_raster`` when ``rio.clip_box`` retries with expanded bounds (#985)
