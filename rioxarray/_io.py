@@ -885,7 +885,7 @@ def _load_bands_as_variables(
             .drop_vars("band")  # type: ignore
         )
     dataset = Dataset(data_vars, attrs=global_tags)
-    dataset.set_close(partial(_ds_close, data_vars=data_vars))
+    dataset.set_close(partial(_ds_close, data_vars=data_vars))  # type: ignore[arg-type]
     return dataset
 
 
