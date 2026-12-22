@@ -335,11 +335,7 @@ def _generate_attrs(
         new_attrs.pop(unwanted_attr, None)
 
     # add nodata information
-    fill_value = (
-        src_data_array.rio.nodata
-        if src_data_array.rio.nodata is not None
-        else dst_nodata
-    )
+    fill_value = dst_nodata if dst_nodata is not None else src_data_array.rio.nodata
     if src_data_array.rio.encoded_nodata is None and fill_value is not None:
         new_attrs["_FillValue"] = fill_value
 
