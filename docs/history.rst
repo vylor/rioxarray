@@ -7,6 +7,7 @@ Latest
 - BUG: Fix clipping integer data without nodata (#717)
 - BUG: Write the requested ``nodata`` as the ``_FillValue`` in ``rio.reproject`` (#984)
 - BUG: Identify the Zarr proj and spatial conventions by their uuid, and write their names and URLs as published in v0.1 (pull #981)
+- BUG: Close the correct files when a file is opened as multiple datasets (#986)
 
 0.25.2
 ------

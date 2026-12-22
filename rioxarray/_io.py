@@ -14,6 +14,7 @@ import threading
 import warnings
 from collections import defaultdict
 from collections.abc import Hashable, Iterable
+from functools import partial
 from typing import Any, Optional, Union
 
 import numpy
@@ -768,6 +769,14 @@ def _pop_global_netcdf_attrs_from_vars(dataset_to_clean: Dataset) -> Dataset:
     return dataset_to_clean
 
 
+def _ds_close(data_vars: dict[Hashable, DataArray]) -> None:
+    """
+    Close files associated with the given data variables.
+    """
+    for data_var in data_vars.values():
+        data_var.close()
+
+
 def _subdataset_groups_to_dataset(
     *, dim_groups: dict[Hashable, dict[Hashable, DataArray]], global_tags: dict
 ) -> Union[Dataset, list[Dataset]]:
@@ -777,13 +786,7 @@ def _subdataset_groups_to_dataset(
             dataset_group = _pop_global_netcdf_attrs_from_vars(
                 Dataset(dim_group, attrs=global_tags)
             )
-
-            def _ds_close():
-                # pylint: disable=cell-var-from-loop
-                for data_var in dim_group.values():
-                    data_var.close()
-
-            dataset_group.set_close(_ds_close)
+            dataset_group.set_close(partial(_ds_close, data_vars=dim_group))
             dataset.append(dataset_group)
         if len(dataset) == 1:
             dataset = dataset.pop()
@@ -882,12 +885,7 @@ def _load_bands_as_variables(
             .drop_vars("band")  # type: ignore
         )
     dataset = Dataset(data_vars, attrs=global_tags)
-
-    def _ds_close():
-        for data_var in data_vars.values():
-            data_var.close()
-
-    dataset.set_close(_ds_close)
+    dataset.set_close(partial(_ds_close, data_vars=data_vars))
     return dataset
 
 
