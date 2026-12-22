@@ -27,7 +27,7 @@ from xarray import DataArray
 from xarray.testing import assert_allclose, assert_equal, assert_identical
 
 import rioxarray
-from rioxarray._io import _subdataset_groups_to_dataset, build_subdataset_filter
+from rioxarray._io import build_subdataset_filter
 from rioxarray.rioxarray import DEFAULT_GRID_MAP
 from test.conftest import (
     GDAL_GE_3_11,
@@ -231,6 +231,50 @@ def test_open_multiple_resolution():
         rds.close()
 
 
+@patch("rioxarray._io._ds_close", autospec=True)
+def test_close_multiple_resolution(close_mock):
+    closed = []
+
+    def close_ds(data_vars):
+        for data_var in data_vars.values():
+            data_var.close()
+            closed.append(data_var.name)
+
+    close_mock.side_effect = close_ds
+
+    rds_list = rioxarray.open_rasterio(
+        os.path.join(
+            TEST_INPUT_DATA_DIR, "MOD09GA.A2008296.h14v17.006.2015181011753.hdf"
+        )
+    )
+    for rds in rds_list:
+        rds.close()
+
+    assert sorted(closed) == [
+        "QC_500m_1",
+        "Range_1",
+        "SensorAzimuth_1",
+        "SensorZenith_1",
+        "SolarAzimuth_1",
+        "SolarZenith_1",
+        "gflags_1",
+        "granule_pnt_1",
+        "iobs_res_1",
+        "num_observations_1km",
+        "num_observations_500m",
+        "obscov_500m_1",
+        "orbit_pnt_1",
+        "state_1km_1",
+        "sur_refl_b01_1",
+        "sur_refl_b02_1",
+        "sur_refl_b03_1",
+        "sur_refl_b04_1",
+        "sur_refl_b05_1",
+        "sur_refl_b06_1",
+        "sur_refl_b07_1",
+    ]
+
+
 def test_open_group_filter(open_rasterio):
     with open_rasterio(
         os.path.join(
@@ -251,27 +295,6 @@ def test_open_group_filter(open_rasterio):
             "sur_refl_b06_1",
             "sur_refl_b07_1",
         ]
-
-
-def test_subdataset_groups_to_dataset__close():
-    closed = []
-
-    def _data_array(name, size):
-        data_array = DataArray(numpy.zeros(size), dims="x", name=name)
-        data_array.set_close(lambda: closed.append(name))
-        return data_array
-
-    first, second = _subdataset_groups_to_dataset(
-        dim_groups={
-            (2,): {"first": _data_array("first", 2)},
-            (3,): {"second": _data_array("second", 3)},
-        },
-        global_tags={},
-    )
-    first.close()
-    assert closed == ["first"]
-    second.close()
-    assert closed == ["first", "second"]
 
 
 def test_open_group_load_attrs(open_rasterio):
