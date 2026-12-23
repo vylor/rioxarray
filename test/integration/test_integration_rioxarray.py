@@ -1917,6 +1917,99 @@ def test_to_raster__scales__offsets(mask_and_scale, tmpdir):
             assert rds.attrs["offsets"] == (220.0, 110.0)
 
 
+@pytest.mark.parametrize(
+    "open_kwargs, write_kwargs",
+    [
+        ({"band_as_variable": True}, {}),
+        ({"band_as_variable": True}, {"dtype": "int16"}),
+        ({}, {}),
+        ({}, {"windowed": True}),
+        ({"chunks": True}, {"lock": threading.Lock()}),
+    ],
+)
+@pytest.mark.parametrize(
+    "scales, offsets",
+    [
+        ((0.1, 0.1), (220.0, 220.0)),
+        ((0.1, 0.2), (220.0, 110.0)),
+        ((0.1, 0.2), (220.0, 220.0)),
+        ((0.1, 0.1), (220.0, 110.0)),
+    ],
+)
+def test_to_raster__mask_and_scale__round_trip(
+    scales, offsets, open_kwargs, write_kwargs, tmp_path
+):
+    def read_decoded(path):
+        with rasterio.open(path) as rds:
+            assert rds.scales == scales
+            assert rds.offsets == offsets
+            assert rds.nodata == -99
+            data = rds.read(masked=True).astype(float)
+            data *= numpy.reshape(scales, (2, 1, 1))
+            data += numpy.reshape(offsets, (2, 1, 1))
+        return data.filled(numpy.nan)
+
+    input_raster = tmp_path / "input.tif"
+    raw_data = numpy.arange(24, dtype="int16").reshape((2, 3, 4))
+    raw_data[0, 0, 1] = -99
+    with rasterio.open(
+        input_raster,
+        "w",
+        driver="GTiff",
+        height=3,
+        width=4,
+        count=2,
+        crs="EPSG:32615",
+        transform=Affine(3.0, 0.0, 425500.0, 0.0, -3.0, 4615477.0),
+        dtype="int16",
+        nodata=-99,
+    ) as rds:
+        rds.write(raw_data)
+        rds.scales = scales
+        rds.offsets = offsets
+
+    output_raster = tmp_path / "output.tif"
+    with rioxarray.open_rasterio(
+        input_raster, mask_and_scale=True, **open_kwargs
+    ) as xds:
+        xds.rio.to_raster(output_raster, **write_kwargs)
+
+    assert_almost_equal(
+        read_decoded(output_raster), read_decoded(input_raster), decimal=4
+    )
+
+
+def test_to_raster__dataset__mask_and_scale__new_variable(tmp_path):
+    input_raster = tmp_path / "input.tif"
+    with rasterio.open(
+        input_raster,
+        "w",
+        driver="GTiff",
+        height=2,
+        width=2,
+        count=1,
+        crs="EPSG:32615",
+        transform=Affine(3.0, 0.0, 425500.0, 0.0, -3.0, 4615477.0),
+        dtype="int16",
+    ) as rds:
+        rds.write(numpy.array([[[1, 2], [3, 4]]], dtype="int16"))
+        rds.scales = (0.5,)
+        rds.offsets = (10.0,)
+
+    output_raster = tmp_path / "output.tif"
+    with rioxarray.open_rasterio(
+        input_raster, mask_and_scale=True, band_as_variable=True
+    ) as xds:
+        xds["double"] = xds.band_1 * 2
+        xds.rio.to_raster(output_raster)
+
+    with rasterio.open(output_raster) as rds:
+        assert rds.scales == (0.5, 1.0)
+        assert rds.offsets == (10.0, 0.0)
+        assert_almost_equal(rds.read(1), [[1, 2], [3, 4]])
+        assert_almost_equal(rds.read(2), [[21, 22], [23, 24]])
+
+
 def test_to_raster__custom_description__wrong(tmpdir):
     tmp_raster = tmpdir.join("planet_3d_raster.tif")
     with xarray.open_dataset(
