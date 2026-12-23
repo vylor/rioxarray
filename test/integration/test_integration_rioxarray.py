@@ -1560,6 +1560,26 @@ def test_interpolate_na_3d(interpolate_na_3d):
         _assert_xarrays_equal(interpolated_ds, mdc)
 
 
+@pytest.mark.parametrize("band", [[1, 2, 3], [3, 2, 1], [5, 3, 4], [1, 1, 2]])
+def test_interpolate_na_3d__extra_dim_order(band):
+    pytest.importorskip("scipy")
+    data = numpy.stack([numpy.full((4, 4), value) for value in (1.0, 2.0, 3.0)])
+    data[:, 1, 1] = numpy.nan
+    xda = xarray.DataArray(
+        data,
+        dims=("band", "y", "x"),
+        coords={"band": band, "y": [3.0, 2.0, 1.0, 0.0], "x": [0.0, 1.0, 2.0, 3.0]},
+    )
+    xda.rio.write_nodata(numpy.nan, inplace=True)
+    xda.rio.write_crs(4326, inplace=True)
+
+    interpolated = xda.rio.interpolate_na()
+
+    expected = numpy.stack([numpy.full((4, 4), value) for value in (1.0, 2.0, 3.0)])
+    assert_array_equal(interpolated.values, expected)
+    assert_array_equal(interpolated.band.values, band)
+
+
 def test_interpolate_na__nodata_filled(interpolate_na_filled):
     mask_args = (
         dict(masked=False, mask_and_scale=False)
