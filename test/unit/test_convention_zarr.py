@@ -287,6 +287,21 @@ def test_write_transform():
     assert result.attrs["spatial:registration"] == "pixel"
 
 
+@pytest.mark.parametrize(
+    "transform",
+    [
+        Affine(1.0, 0.0, 100.0, 0.0, -1.0, 200.0),
+        Affine(1.0, 0.0, 100.0, 0.0, 1.0, 190.0),
+        Affine(-1.0, 0.0, 120.0, 0.0, -1.0, 200.0),
+        Affine(-1.0, 0.0, 120.0, 0.0, 1.0, 190.0),
+    ],
+)
+def test_write_transform__bbox_ordered(transform):
+    data = xr.DataArray(np.random.rand(10, 20), dims=["y", "x"])
+    result = ZarrConvention.write_transform(data, transform=transform)
+    assert result.attrs["spatial:bbox"] == [100.0, 190.0, 120.0, 200.0]
+
+
 def test_write_transform__ignores_grid_mapping_name():
     data = xr.DataArray(np.random.rand(10, 20), dims=["y", "x"])
     transform = Affine(1.0, 0.0, 100.0, 0.0, -1.0, 200.0)
