@@ -367,7 +367,12 @@ def _add_attrs_proj(
         new_attrs.pop("_FillValue", None)
     new_data_array.rio.set_attrs(new_attrs, inplace=True)
     # make sure encoding added
+    encoded_encoded_nodata = new_data_array.rio.encoded_nodata
     new_data_array.encoding = src_data_array.encoding.copy()
+    if encoded_encoded_nodata is not None:
+        new_data_array.rio.write_nodata(
+            encoded_encoded_nodata, encoded=True, inplace=True
+        )
     # cache spatial metadata
     new_transform = new_data_array.rio._cached_transform()
     # clean convention metadata before writing the projection
@@ -438,6 +443,38 @@ def _make_dst_affine(
     return dst_affine, dst_width, dst_height
 
 
+def _mask_and_scale(
+    *, out_image, rio_dataset, out_nodata, encoding
+) -> xarray.DataArray:
+    """
+    Apply masking and scaling to the numpy array based on its encoded nodata and scale/offset attributes.
+    """
+    if out_nodata is not None and not numpy.isnan(out_nodata):
+        if out_image.dtype.kind != "f":
+            out_image = out_image.astype(numpy.float64)
+        out_image[out_image == out_nodata] = numpy.nan
+
+    need_to_scale = (
+        {"offsets", "scales", "scale_factor", "add_offset"} & set(encoding)
+    ) and (
+        any(scale != 1 for scale in rio_dataset.scales)
+        or any(offset != 0 for offset in rio_dataset.offsets)
+    )
+    if not need_to_scale:
+        return out_image
+
+    if out_image.dtype.kind != "f":
+        out_image = out_image.astype(numpy.float64)
+    for iii, band_iii in enumerate(numpy.atleast_1d(rio_dataset.indexes) - 1):
+        if rio_dataset.scales[band_iii] == 1 and rio_dataset.offsets[band_iii] == 0:
+            continue
+        out_image[iii] = (
+            out_image[iii] * rio_dataset.scales[band_iii]
+            + rio_dataset.offsets[band_iii]
+        )
+    return out_image
+
+
 def _clip_from_disk(
     xds: xarray.DataArray,
     *,
@@ -456,7 +493,7 @@ def _clip_from_disk(
         return None
 
     out_nodata = (
-        _NODATA_DTYPE_MAP.get(dtype_rev[xds.dtype.name])
+        _NODATA_DTYPE_MAP.get(dtype_rev[rio_dataset.dtypes[0]])
         if rio_dataset.nodata is None
         else None
     )
@@ -468,10 +505,30 @@ def _clip_from_disk(
         crop=drop,
         nodata=out_nodata,
     )
-    if xds.rio.encoded_nodata is not None and not numpy.isnan(xds.rio.encoded_nodata):
-        out_image = out_image.astype(numpy.float64)
-        out_image[out_image == xds.rio.encoded_nodata] = numpy.nan
 
+    # Checking if the data is masked or scaled:
+    # - If the data type changed from the original file as an integer to the
+    #   data represented as float, the data has been masked or scaled.
+    #   The file handle would be lost if the user performed the data type
+    #   change manually. There shouldn't be a real scenario with storing scaled data
+    #   as a floating point as the reason for scaling the data is to store it in the
+    #   smaller integer data types to compress the data.
+    # - 'rio.encoded_nodata' checks if the data is masked (i.e. _FillValue),
+    #   but it is not present if the data is missing a nodata value.
+    #   If the file is missing a nodata value and is floating point,
+    #   NaN is the default _FillValue, which is the nodata value if
+    #   the data were masked and scaled.
+    #   Due to this, no benefit is gained from masking the data.
+    mask_and_scale = xds.rio.encoded_nodata is not None or (
+        out_image.dtype.kind in ("i", "u") and xds.dtype.kind == "f"
+    )
+    if mask_and_scale:
+        out_image = _mask_and_scale(
+            out_image=out_image,
+            rio_dataset=rio_dataset,
+            out_nodata=out_nodata if out_nodata is not None else rio_dataset.nodata,
+            encoding=xds.encoding,
+        )
     height, width = out_image.shape[-2:]
     cropped_ds = xarray.DataArray(
         name=xds.name,
@@ -487,7 +544,9 @@ def _clip_from_disk(
     ).rio.write_transform(out_transform, inplace=True)
     cropped_ds.encoding = xds.encoding.copy()
     if out_nodata is not None:
-        cropped_ds = cropped_ds.rio.write_nodata(out_nodata, inplace=True)
+        cropped_ds = cropped_ds.rio.write_nodata(
+            out_nodata, encoded=mask_and_scale, inplace=True
+        )
         warnings.warn(
             f"Nodata value not found. Using default nodata value: {out_nodata}."
         )
@@ -518,11 +577,10 @@ def _clip_xarray(
     )
     dst_nodata = xds.rio._get_dst_nodata(None)
     cropped_ds = xds.where(clip_mask_xray, other=dst_nodata)
-    if dst_nodata is not None:
-        cropped_ds = cropped_ds.rio.write_nodata(
-            dst_nodata, encoded=xds.rio.encoded_nodata is not None, inplace=True
-        )
-        if xds.rio.encoded_nodata is None and xds.rio.nodata is None:
+    if dst_nodata is not None and xds.rio.encoded_nodata is None:
+        # only write nodata if it is not already encoded
+        cropped_ds = cropped_ds.rio.write_nodata(dst_nodata, inplace=True)
+        if xds.rio.nodata is None:
             warnings.warn(
                 f"Nodata value not found. Using default nodata value: {dst_nodata}."
             )
