@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 
 0.25.3
 ------

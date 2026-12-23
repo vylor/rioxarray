@@ -1037,11 +1037,12 @@ class XRasterBase:
         grid_mapping_name = (
             self.grid_mapping if grid_mapping_name is None else grid_mapping_name
         )
-        data_obj = self._get_obj(inplace=True)
+        gcps = list(gcps)
+        data_obj = self._get_obj(inplace=inplace)
 
         if gcp_crs:
             data_obj = data_obj.rio.write_crs(
-                gcp_crs, grid_mapping_name=grid_mapping_name, inplace=inplace
+                gcp_crs, grid_mapping_name=grid_mapping_name, inplace=True
             )
         try:
             grid_map_attrs = data_obj.coords[grid_mapping_name].attrs.copy()
@@ -1051,7 +1052,7 @@ class XRasterBase:
         geojson_gcps = _convert_gcps_to_geojson(gcps)
         grid_map_attrs["gcps"] = json.dumps(geojson_gcps)
         data_obj.coords[grid_mapping_name].rio.set_attrs(grid_map_attrs, inplace=True)
-        self._gcps = list(gcps)
+        data_obj.rio._gcps = gcps
         return data_obj
 
     def get_gcps(self) -> Optional[list[GroundControlPoint]]:
@@ -1118,11 +1119,11 @@ class XRasterBase:
         grid_mapping_name = (
             self.grid_mapping if grid_mapping_name is None else grid_mapping_name
         )
-        data_obj = self._get_obj(inplace=True)
+        data_obj = self._get_obj(inplace=inplace)
 
         # RPC CRS is always 4326
         data_obj = data_obj.rio.write_crs(
-            "epsg:4326", grid_mapping_name=grid_mapping_name, inplace=inplace
+            "epsg:4326", grid_mapping_name=grid_mapping_name, inplace=True
         )
         try:
             grid_map_attrs = data_obj.coords[grid_mapping_name].attrs.copy()
@@ -1133,7 +1134,7 @@ class XRasterBase:
         # Store the RPCCs
         grid_map_attrs["rpcs"] = json.dumps(rpcs.to_dict())
         data_obj.coords[grid_mapping_name].rio.set_attrs(grid_map_attrs, inplace=True)
-        self._rpcs = rpcs
+        data_obj.rio._rpcs = rpcs
 
         return data_obj
 
