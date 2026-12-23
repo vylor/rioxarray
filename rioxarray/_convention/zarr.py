@@ -386,7 +386,13 @@ class ZarrConvention:
         left, bottom, right, top = rasterio.transform.array_bounds(
             height, width, transform
         )
-        obj.attrs["spatial:bbox"] = [left, bottom, right, top]
+        # [xmin, ymin, xmax, ymax], also for ascending y or descending x
+        obj.attrs["spatial:bbox"] = [
+            min(left, right),
+            min(bottom, top),
+            max(left, right),
+            max(bottom, top),
+        ]
         obj.attrs["spatial:registration"] = "pixel"
         if not propagate_to_variables:
             return obj
