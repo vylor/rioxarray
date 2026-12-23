@@ -692,6 +692,60 @@ def test_clip_geojson__no_drop(open_func, invert, from_disk, expected_sum):
         assert clipped_ds.test_data.rio.nodata == xdi.rio.nodata
 
 
+@pytest.mark.parametrize("from_disk", [True, False])
+@pytest.mark.parametrize(
+    "dtype, file_nodata, fill_value",
+    [
+        ("int16", None, -32768),
+        ("int16", -1, -1),
+        ("uint16", None, 65535),
+        ("uint16", 0, 0),
+        ("int64", None, -9223372036854775808),
+        ("int64", 0, 0),
+        ("uint64", None, 18446744073709551615),
+        ("uint64", 0, 0),
+    ],
+)
+def test_clip__integer(dtype, file_nodata, fill_value, from_disk, tmp_path):
+    input_raster = tmp_path / "input.tif"
+    values = [2, 7]
+    with rasterio.open(
+        input_raster,
+        "w",
+        driver="GTiff",
+        height=1,
+        width=3,
+        count=1,
+        crs="EPSG:32615",
+        transform=Affine(3.0, 0.0, 425500.0, 0.0, -3.0, 4615477.0),
+        dtype=dtype,
+        nodata=file_nodata,
+    ) as rds:
+        rds.write(numpy.array([[[*values, 3]]], dtype=dtype))
+
+    # covers the first 2 pixels
+    geometries = [
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [425500.0, 4615474.0],
+                    [425500.0, 4615477.0],
+                    [425506.0, 4615477.0],
+                    [425506.0, 4615474.0],
+                    [425500.0, 4615474.0],
+                ]
+            ],
+        }
+    ]
+    with rioxarray.open_rasterio(input_raster) as xds:
+        clipped = xds.rio.clip(geometries, drop=False, from_disk=from_disk)
+
+    assert clipped.dtype == dtype
+    assert clipped.rio.nodata == fill_value
+    assert clipped.values.tolist() == [[[*values, fill_value]]]
+
+
 @pytest.fixture
 def dummy_dataset_non_geospatial():
     ds = xarray.Dataset(
