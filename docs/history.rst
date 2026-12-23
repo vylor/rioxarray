@@ -4,6 +4,7 @@ History
 Latest
 ------
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
+- BUG: Mask, scale and fill data like the in-memory clip in ``rio.clip(from_disk=True)`` and keep 64-bit integers exact in ``rio.clip`` (#990)
 
 0.25.3
 ------
