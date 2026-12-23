@@ -384,8 +384,7 @@ class RasterDataset(XRasterBase):
             Otherwise, pixels that overlap the shapes will be set as nodata.
             False by default.
         from_disk: boolean, optional
-            If True, it will only read the extent of the geometries from disk
-            if possible.
+            If True, it will clip from disk using rasterio.mask.mask if possible.
             This is beneficial when the size of the data is larger than memory.
             Default is False.
 

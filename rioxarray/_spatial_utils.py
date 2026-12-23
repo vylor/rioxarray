@@ -455,45 +455,32 @@ def _clip_from_disk(
         warnings.warn("File object not available, clipping in-memory.")
         return None
 
-    # the grid differs if the data was opened with a WarpedVRT
-    if rio_dataset.shape != xds.rio.shape or not xds.rio.transform(
-        recalc=True
-    ).almost_equals(rio_dataset.transform, precision=min(rio_dataset.res) * 1e-3):
-        warnings.warn("File grid differs from the data, clipping in-memory.")
-        return None
-
-    clip_mask_arr, _, window = rasterio.mask.raster_geometry_mask(
+    out_image, out_transform = rasterio.mask.mask(
         rio_dataset,
         geometries,
         all_touched=all_touched,
         invert=invert,
         crop=drop,
     )
-    # read with xarray to mask and scale the data like the source
-    window_ds = xds if window is None else xds.rio.isel_window(window)
-    return _mask_data(window_ds, ~clip_mask_arr)
+    if xds.rio.encoded_nodata is not None and not numpy.isnan(xds.rio.encoded_nodata):
+        out_image = out_image.astype(numpy.float64)
+        out_image[out_image == xds.rio.encoded_nodata] = numpy.nan
 
-
-def _mask_data(xds: xarray.DataArray, mask: numpy.ndarray) -> xarray.DataArray:
-    """
-    replace the data outside of the mask with the nodata value
-    """
-    mask_xray = xarray.DataArray(mask, dims=(xds.rio.y_dim, xds.rio.x_dim))
-    if not numpy.issubdtype(xds.dtype, numpy.integer):
-        masked_ds = xds.where(mask_xray)
-        if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
-            masked_ds = masked_ds.fillna(xds.rio.nodata)
-        return masked_ds.astype(xds.dtype)
-
-    nodata = xds.rio.nodata
-    if nodata is None:
-        nodata = _NODATA_DTYPE_MAP[dtype_rev[xds.dtype.name]]
-    # a fill value of the same dtype prevents the conversion to float
-    nodata = xds.dtype.type(nodata)
-    masked_ds = xds.where(mask_xray, nodata).astype(xds.dtype)
-    if xds.rio.nodata is None:
-        masked_ds.rio.write_nodata(nodata, inplace=True)
-    return masked_ds
+    height, width = out_image.shape[-2:]
+    cropped_ds = xarray.DataArray(
+        name=xds.name,
+        data=out_image,
+        coords=_make_coords(
+            src_data_array=xds,
+            dst_affine=out_transform,
+            dst_width=width,
+            dst_height=height,
+        ),
+        dims=xds.dims,
+        attrs=xds.attrs.copy(),
+    ).rio.write_transform(out_transform, inplace=True)
+    cropped_ds.encoding = xds.encoding.copy()
+    return cropped_ds
 
 
 def _clip_xarray(
@@ -514,7 +501,11 @@ def _clip_xarray(
         invert=not invert,
         all_touched=all_touched,
     )
-    cropped_ds = _mask_data(xds, clip_mask_arr)
+    clip_mask_xray = xarray.DataArray(
+        clip_mask_arr,
+        dims=(xds.rio.y_dim, xds.rio.x_dim),
+    )
+    cropped_ds = xds.where(clip_mask_xray)
     if drop:
         cropped_ds.rio.set_spatial_dims(
             x_dim=xds.rio.x_dim, y_dim=xds.rio.y_dim, inplace=True
@@ -524,4 +515,16 @@ def _clip_xarray(
                 numpy.ma.masked_array(clip_mask_arr, ~clip_mask_arr)
             )
         )
-    return cropped_ds
+    if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
+        cropped_ds = cropped_ds.fillna(xds.rio.nodata)
+    elif (
+        xds.rio.nodata is None
+        and numpy.issubdtype(xds.dtype, numpy.integer)
+        and (default_nodata := _NODATA_DTYPE_MAP.get(dtype_rev[xds.dtype.name]))
+        is not None
+    ):
+        cropped_ds = cropped_ds.fillna(default_nodata).rio.write_nodata(
+            default_nodata, inplace=True
+        )
+
+    return cropped_ds.astype(xds.dtype)
