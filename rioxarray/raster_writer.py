@@ -213,6 +213,29 @@ def _to_raster_dtypes(xarray_dataarray: xarray.DataArray, **kwargs):
     return xarray_dataarray, numpy_dtype, kwargs
 
 
+def _encode_variable(variable: xarray.Variable, *, dtype) -> xarray.Variable:
+    """
+    Encode the variable including the scales and offsets of the bands.
+
+    The CF conventions only have a single scale_factor and add_offset.
+    """
+    if "scales" in variable.encoding or "offsets" in variable.encoding:
+        variable = variable.copy(deep=False)
+        encoding = variable.encoding
+        scales = encoding.pop("scales", encoding.get("scale_factor", 1.0))
+        offsets = encoding.pop("offsets", encoding.get("add_offset", 0.0))
+        encoding.pop("scale_factor", None)
+        encoding.pop("add_offset", None)
+        # integers are rounded when the dtype is in the encoding
+        encoding.setdefault("dtype", dtype)
+        band_shape = (-1,) + (1,) * (variable.ndim - 1)
+        variable = variable.copy(
+            data=(variable.data - numpy.reshape(offsets, band_shape))
+            / numpy.reshape(scales, band_shape)
+        )
+    return encode_cf_variable(variable)
+
+
 def _to_raster_validate_rpcs(**kwargs):
     """Helper function validating RPCs in to_raster: RPCs should be either be a RPC object or a GDAL-compatible dict"""
     rpcs = kwargs.get("rpcs")
@@ -324,9 +347,9 @@ class RasterioWriter:
                         out_data = xarray_dataarray.rio.isel_window(window)
                     else:
                         out_data = xarray_dataarray
-                    data = encode_cf_variable(out_data.variable).values.astype(
-                        numpy_dtype
-                    )
+                    data = _encode_variable(
+                        out_data.variable, dtype=numpy_dtype
+                    ).values.astype(numpy_dtype)
                     if data.ndim == 2:
                         rds.write(data, 1, window=window)
                     else:
@@ -334,7 +357,9 @@ class RasterioWriter:
 
         if lock and is_dask_collection(xarray_dataarray.data):
             return dask.array.store(
-                encode_cf_variable(xarray_dataarray.variable).data.astype(numpy_dtype),
+                _encode_variable(
+                    xarray_dataarray.variable, dtype=numpy_dtype
+                ).data.astype(numpy_dtype),
                 self,
                 lock=lock,
                 compute=compute,
