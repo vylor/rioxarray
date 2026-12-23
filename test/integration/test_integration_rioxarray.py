@@ -3406,6 +3406,41 @@ def test_rio_get_gcps(with_z):
         assert gcp.info == gdal_gcp.info
 
 
+@pytest.mark.parametrize("gcp_crs", [CRS.from_epsg(4326), None])
+def test_rio_write_gcps__not_inplace(gcp_crs):
+    gdal_gcps, _ = _create_gdal_gcps()
+
+    darr = xarray.DataArray(1)
+    written = darr.rio.write_gcps(gdal_gcps, gcp_crs)
+
+    assert written is not darr
+    _check_rio_gcps(written, gdal_gcps, gcp_crs)
+    assert len(written.rio.get_gcps()) == len(gdal_gcps)
+    assert "spatial_ref" not in darr.coords
+    assert darr.rio.get_gcps() is None
+
+
+def test_rio_write_gcps__iterator():
+    gdal_gcps, gcp_crs = _create_gdal_gcps()
+
+    darr = xarray.DataArray(1)
+    darr.rio.write_gcps(iter(gdal_gcps), gcp_crs, inplace=True)
+
+    assert darr.rio.get_gcps() == gdal_gcps
+
+
+def test_rio_write_rpcs__not_inplace():
+    with rasterio.open(os.path.join(TEST_INPUT_DATA_DIR, "test_rpcs.tif")) as src:
+        rpcs = src.rpcs
+
+    darr = xarray.DataArray(1)
+    written = darr.rio.write_rpcs(rpcs)
+
+    assert written.rio.get_rpcs() == rpcs
+    assert "spatial_ref" not in darr.coords
+    assert darr.rio.get_rpcs() is None
+
+
 @pytest.mark.parametrize(
     "affine_c_param",
     [

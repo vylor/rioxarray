@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 - BUG: Do not apply scales and offsets twice to decoded data in ``rio.to_raster`` (#989)
 
 0.25.3
