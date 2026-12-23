@@ -47,6 +47,18 @@ _NODATA_DTYPE_MAP = {
 }
 
 
+def _get_unsigned_dtype(unsigned, dtype):
+    """
+    Based on: https://github.com/pydata/xarray/blob/abe1e613a96b000ae603c53d135828df532b952e/xarray/coding/variables.py#L306-L334
+    """
+    dtype = numpy.dtype(dtype)
+    if unsigned is True and dtype.kind == "i":
+        return numpy.dtype(f"u{dtype.itemsize}")
+    if unsigned is False and dtype.kind == "u":
+        return numpy.dtype(f"i{dtype.itemsize}")
+    return None
+
+
 def _affine_has_rotation(affine: Affine) -> bool:
     """
     Determine if the affine has rotation.
@@ -367,7 +379,12 @@ def _add_attrs_proj(
         new_attrs.pop("_FillValue", None)
     new_data_array.rio.set_attrs(new_attrs, inplace=True)
     # make sure encoding added
+    encoded_encoded_nodata = new_data_array.rio.encoded_nodata
     new_data_array.encoding = src_data_array.encoding.copy()
+    if encoded_encoded_nodata is not None:
+        new_data_array.rio.write_nodata(
+            encoded_encoded_nodata, encoded=True, inplace=True
+        )
     # cache spatial metadata
     new_transform = new_data_array.rio._cached_transform()
     # clean convention metadata before writing the projection
@@ -438,6 +455,37 @@ def _make_dst_affine(
     return dst_affine, dst_width, dst_height
 
 
+def _mask_and_scale(
+    *, out_image, rio_dataset, out_nodata, encoding
+) -> xarray.DataArray:
+    """
+    Apply masking and scaling to the numpy array based on its encoded nodata and scale/offset attributes.
+    """
+    if out_nodata is not None and not numpy.isnan(out_nodata):
+        out_image = out_image.astype(numpy.float64)
+        out_image[out_image == out_nodata] = numpy.nan
+
+    need_to_scale = (
+        {"offsets", "scales", "scale_factor", "add_offset"} & set(encoding)
+    ) and (
+        any(scale != 1 for scale in rio_dataset.scales)
+        or any(offset != 0 for offset in rio_dataset.offsets)
+    )
+
+    if not need_to_scale:
+        return out_image
+
+    out_image = out_image.astype(numpy.float64)
+    for iii, band_iii in enumerate(numpy.atleast_1d(rio_dataset.indexes) - 1):
+        if rio_dataset.scales[band_iii] == 1 and rio_dataset.offsets[band_iii] == 0:
+            continue
+        out_image[iii] = (
+            out_image[iii] * rio_dataset.scales[band_iii]
+            + rio_dataset.offsets[band_iii]
+        )
+    return out_image
+
+
 def _clip_from_disk(
     xds: xarray.DataArray,
     *,
@@ -455,17 +503,32 @@ def _clip_from_disk(
         warnings.warn("File object not available, clipping in-memory.")
         return None
 
+    out_nodata = (
+        rio_dataset.nodata
+        if rio_dataset.nodata is not None
+        else _NODATA_DTYPE_MAP.get(dtype_rev[rio_dataset.dtypes[0]])
+    )
     out_image, out_transform = rasterio.mask.mask(
         rio_dataset,
         geometries,
         all_touched=all_touched,
         invert=invert,
         crop=drop,
+        nodata=out_nodata,
     )
-    if xds.rio.encoded_nodata is not None and not numpy.isnan(xds.rio.encoded_nodata):
-        out_image = out_image.astype(numpy.float64)
-        out_image[out_image == xds.rio.encoded_nodata] = numpy.nan
+    if xds.encoding.get("_Unsigned") == "true":
+        out_image = out_image.astype(
+            _get_unsigned_dtype(unsigned=True, dtype=out_image.dtype)
+        )
 
+    mask_and_scale = out_image.dtype.kind in ("i", "u") and xds.dtype.kind == "f"
+    if mask_and_scale:
+        out_image = _mask_and_scale(
+            out_image=out_image,
+            rio_dataset=rio_dataset,
+            out_nodata=out_nodata,
+            encoding=xds.encoding,
+        )
     height, width = out_image.shape[-2:]
     cropped_ds = xarray.DataArray(
         name=xds.name,
@@ -479,7 +542,11 @@ def _clip_from_disk(
         dims=xds.dims,
         attrs=xds.attrs.copy(),
     ).rio.write_transform(out_transform, inplace=True)
-    cropped_ds.encoding = xds.encoding.copy()
+
+    if out_nodata is not None:
+        cropped_ds = cropped_ds.rio.write_nodata(
+            out_nodata, encoded=mask_and_scale, inplace=True
+        )
     return cropped_ds
 
 
@@ -505,7 +572,10 @@ def _clip_xarray(
         clip_mask_arr,
         dims=(xds.rio.y_dim, xds.rio.x_dim),
     )
-    cropped_ds = xds.where(clip_mask_xray)
+    dst_nodata = xds.rio._get_dst_nodata(None)
+    cropped_ds = xds.where(clip_mask_xray, other=dst_nodata)
+    if dst_nodata is not None:
+        cropped_ds = cropped_ds.rio.write_nodata(dst_nodata, inplace=True)
     if drop:
         cropped_ds.rio.set_spatial_dims(
             x_dim=xds.rio.x_dim, y_dim=xds.rio.y_dim, inplace=True
@@ -515,16 +585,4 @@ def _clip_xarray(
                 numpy.ma.masked_array(clip_mask_arr, ~clip_mask_arr)
             )
         )
-    if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
-        cropped_ds = cropped_ds.fillna(xds.rio.nodata)
-    elif (
-        xds.rio.nodata is None
-        and numpy.issubdtype(xds.dtype, numpy.integer)
-        and (default_nodata := _NODATA_DTYPE_MAP.get(dtype_rev[xds.dtype.name]))
-        is not None
-    ):
-        cropped_ds = cropped_ds.fillna(default_nodata).rio.write_nodata(
-            default_nodata, inplace=True
-        )
-
-    return cropped_ds.astype(xds.dtype)
+    return cropped_ds
