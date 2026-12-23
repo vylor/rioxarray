@@ -1,8 +1,9 @@
 History
-=======
 
 Latest
 ------
+- BUG: Do not apply scales and offsets twice to decoded data in ``rio.to_raster`` (#989)
+- BUG: Mask, scale and fill data like the in-memory clip in ``rio.clip(from_disk=True)`` and keep 64-bit integers exact in ``rio.clip`` (#990)
 
 0.25.3
 ------
