@@ -37,6 +37,7 @@ from rioxarray._spatial_utils import (
     FILL_VALUE_NAMES,
     UNWANTED_RIO_ATTRS,
     _generate_spatial_coords,
+    _get_unsigned_dtype,
 )
 from rioxarray.exceptions import RioXarrayError
 
@@ -162,18 +163,6 @@ class SingleBandDatasetReader:
 RasterioReader = Union[
     rasterio.io.DatasetReader, rasterio.vrt.WarpedVRT, SingleBandDatasetReader
 ]
-
-
-def _get_unsigned_dtype(unsigned, dtype):
-    """
-    Based on: https://github.com/pydata/xarray/blob/abe1e613a96b000ae603c53d135828df532b952e/xarray/coding/variables.py#L306-L334
-    """
-    dtype = numpy.dtype(dtype)
-    if unsigned is True and dtype.kind == "i":
-        return numpy.dtype(f"u{dtype.itemsize}")
-    if unsigned is False and dtype.kind == "u":
-        return numpy.dtype(f"i{dtype.itemsize}")
-    return None
 
 
 class FileHandleLocal(threading.local):

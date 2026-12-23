@@ -743,7 +743,75 @@ def test_clip__integer(dtype, file_nodata, fill_value, from_disk, tmp_path):
 
     assert clipped.dtype == dtype
     assert clipped.rio.nodata == fill_value
-    assert clipped.values.tolist() == [[[*values, fill_value]]]
+    assert clipped.values.tolist() == [[[*values, clipped.rio.nodata]]]
+
+
+@pytest.mark.parametrize("drop", [True, False])
+@pytest.mark.parametrize(
+    "dtype, file_nodata, open_kwargs, expected",
+    [
+        ("int16", None, {}, [1, 2, -32768, -32768]),
+        ("float32", None, {}, [1, 2, numpy.nan, numpy.nan]),
+        ("int16", None, {"masked": True}, [1, 2, numpy.nan, numpy.nan]),
+        ("int16", 2, {}, [1, 2, 2, 2]),
+        ("int16", 2, {"masked": True}, [1, numpy.nan, numpy.nan, numpy.nan]),
+        ("int16", None, {"mask_and_scale": True}, [10.5, 11, numpy.nan, numpy.nan]),
+        (
+            "int16",
+            2,
+            {"mask_and_scale": True},
+            [10.5, numpy.nan, numpy.nan, numpy.nan],
+        ),
+    ],
+)
+def test_clip__from_disk__decoded(
+    dtype, file_nodata, open_kwargs, expected, drop, tmp_path
+):
+    input_raster = tmp_path / "input.tif"
+    with rasterio.open(
+        input_raster,
+        "w",
+        driver="GTiff",
+        height=2,
+        width=4,
+        count=1,
+        crs="EPSG:32615",
+        transform=Affine(3.0, 0.0, 425500.0, 0.0, -3.0, 4615477.0),
+        dtype=dtype,
+        nodata=file_nodata,
+    ) as rds:
+        rds.write(numpy.array([[[1, 2, 3, 4], [1, 2, 3, 4]]], dtype=dtype))
+        rds.scales = (0.5,)
+        rds.offsets = (10.0,)
+
+    # covers the first 2 columns, the bounds are in the third column
+    geometries = [
+        {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [425500.0, 4615471.0],
+                    [425500.0, 4615477.0],
+                    [425507.0, 4615477.0],
+                    [425507.0, 4615471.0],
+                    [425500.0, 4615471.0],
+                ]
+            ],
+        }
+    ]
+    with rioxarray.open_rasterio(input_raster, **open_kwargs) as xds:
+        clipped = xds.rio.clip(geometries, drop=drop, from_disk=True)
+        in_memory = xds.rio.clip(geometries, drop=drop)
+
+    expected = expected[:3] if drop else expected
+    assert_array_equal(clipped.values, [[expected, expected]])
+    assert clipped.dtype.kind == in_memory.dtype.kind
+    assert_array_equal(clipped.rio.nodata, in_memory.rio.nodata)
+    if file_nodata is not None:
+        assert clipped.encoding == in_memory.encoding
+    if set(open_kwargs) & {"mask_and_scale", "masked"}:
+        assert clipped.rio.encoded_nodata is not None
+        assert numpy.isnan(clipped.rio.nodata)
 
 
 @pytest.fixture
