@@ -939,12 +939,11 @@ class RasterArray(XRasterBase):
         extra_dim = self._check_dimensions()
         if extra_dim:
             interp_data = []
-            for _, sub_xds in self._obj.groupby(extra_dim):
-                interp_data.append(
-                    self._interpolate_na(
-                        sub_xds.squeeze(dim=extra_dim).values, method=method
-                    )
-                )
+            # iterate in positional order: groupby sorts by the
+            # coordinate values, which reorders the data when the
+            # coordinate of the extra dimension is not sorted
+            for sub_data in self._obj.values:
+                interp_data.append(self._interpolate_na(sub_data, method=method))
             interp_data = numpy.array(interp_data)  # type: ignore
         else:
             interp_data = self._interpolate_na(self._obj.values, method=method)  # type: ignore
