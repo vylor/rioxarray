@@ -4,6 +4,7 @@ History
 Latest
 ------
 - PERF:clip: Clip data before masking if drop=True
+- BUG: Read ``spatial:registration`` ``node`` transforms as pixel centers in the Zarr spatial convention
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 - BUG:clip: Preserve nodata when from_disk=True & dtype with mask (#994)
 - BUG:clip: Mask & scale when from_disk=True (#995)
