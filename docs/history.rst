@@ -4,6 +4,7 @@ History
 Latest
 ------
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
+- BUG: Write the Zarr ``spatial:bbox`` as ``[xmin, ymin, xmax, ymax]`` when y is ascending or x is descending
 
 0.25.3
 ------
