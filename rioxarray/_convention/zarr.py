@@ -183,7 +183,11 @@ def _parse_transform_from_attrs(
     try:
         spatial_transform = attrs.get("spatial:transform")
         if spatial_transform is not None:
-            return parse_spatial_transform(spatial_transform)
+            transform = parse_spatial_transform(spatial_transform)
+            # "node" transforms point at pixel centers; return the corner
+            if transform is not None and attrs.get("spatial:registration") == "node":
+                transform = transform * Affine.translation(-0.5, -0.5)
+            return transform
     except (KeyError, TypeError, ValueError):
         pass
     return None

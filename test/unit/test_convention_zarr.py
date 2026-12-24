@@ -76,6 +76,35 @@ def test_parse_spatial_transform():
     assert result == Affine(1.0, 0.0, 100.0, 0.0, -1.0, 200.0)
 
 
+@pytest.mark.parametrize(
+    "registration, expected",
+    [
+        (None, Affine(10.0, 2.0, 500000.0, 3.0, -10.0, 4500000.0)),
+        ("pixel", Affine(10.0, 2.0, 500000.0, 3.0, -10.0, 4500000.0)),
+        # matches GDAL reading the same tiepoint from a PixelIsPoint GeoTIFF
+        ("node", Affine(10.0, 2.0, 499994.0, 3.0, -10.0, 4500003.5)),
+    ],
+)
+def test_read_transform__registration(registration, expected):
+    """Test that a node-registered transform is read as pixel corners."""
+    data = xr.DataArray(np.zeros((10, 20)), dims=["y", "x"])
+    data.attrs["zarr_conventions"] = [zarr.SPATIAL_CONVENTION]
+    data.attrs["spatial:transform"] = [10.0, 2.0, 500000.0, 3.0, -10.0, 4500000.0]
+    if registration is not None:
+        data.attrs["spatial:registration"] = registration
+    assert ZarrConvention.read_transform(data).almost_equals(expected)
+    assert data.rio.transform().almost_equals(expected)
+
+
+def test_read_transform__node_registration_bounds():
+    """Test that node-registered cells extend half a cell past the transform."""
+    data = xr.DataArray(np.zeros((181, 361)), dims=["y", "x"])
+    data.attrs["zarr_conventions"] = [zarr.SPATIAL_CONVENTION]
+    data.attrs["spatial:transform"] = [1.0, 0.0, -180.0, 0.0, -1.0, 90.0]
+    data.attrs["spatial:registration"] = "node"
+    assert data.rio.bounds() == (-180.5, -90.5, 180.5, 90.5)
+
+
 def test_parse_spatial_transform__invalid():
     """Test parsing invalid spatial:transform."""
     assert zarr.parse_spatial_transform([1, 2, 3]) is None
