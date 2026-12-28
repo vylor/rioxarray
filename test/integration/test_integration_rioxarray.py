@@ -3,6 +3,7 @@ import json
 import os
 import platform
 import threading
+from contextlib import nullcontext
 from functools import partial
 
 import dask.array
@@ -706,7 +707,7 @@ def test_clip_geojson__no_drop(open_func, invert, from_disk, expected_sum):
         ("uint64", 0, 0),
     ],
 )
-def test_clip__integer(dtype, file_nodata, fill_value, from_disk, tmp_path):
+def test_clip__integer__from_file(dtype, file_nodata, fill_value, from_disk, tmp_path):
     input_raster = tmp_path / "input.tif"
     values = [2, 7]
     with rasterio.open(
@@ -738,7 +739,14 @@ def test_clip__integer(dtype, file_nodata, fill_value, from_disk, tmp_path):
             ],
         }
     ]
-    with rioxarray.open_rasterio(input_raster) as xds:
+    with (
+        rioxarray.open_rasterio(input_raster) as xds,
+        (
+            pytest.warns(UserWarning, match="Using default nodata value")
+            if file_nodata is None
+            else nullcontext()
+        ),
+    ):
         clipped = xds.rio.clip(geometries, drop=False, from_disk=from_disk)
 
     assert clipped.dtype == dtype

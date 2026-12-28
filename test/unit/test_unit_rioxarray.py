@@ -160,7 +160,8 @@ def test_clip__integer_without_nodata(dtype, expected_nodata):
             "coordinates": [[[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]]],
         }
     ]
-    clipped = xds.rio.clip(geometries, drop=False)
+    with pytest.warns(UserWarning, match="Using default nodata value"):
+        clipped = xds.rio.clip(geometries, drop=False)
     assert clipped.dtype == dtype
     assert clipped.rio.nodata == expected_nodata
     expected = numpy.full((2, 2), expected_nodata, dtype=dtype)
