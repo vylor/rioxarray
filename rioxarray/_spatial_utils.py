@@ -18,33 +18,15 @@ from rasterio.control import GroundControlPoint
 from rasterio.dtypes import dtype_rev
 from rasterio.features import geometry_mask
 
+from rioxarray._io_utils import (
+    _NODATA_DTYPE_MAP,
+    FILL_VALUE_NAMES,
+    UNWANTED_RIO_ATTRS,
+    _ensure_warped_vrt,
+)
 from rioxarray.exceptions import MissingSpatialDimensionError
 
-FILL_VALUE_NAMES = ("_FillValue", "missing_value", "fill_value", "nodata")
-UNWANTED_RIO_ATTRS = ("nodatavals", "is_tiled", "res")
 DEFAULT_GRID_MAP = "spatial_ref"
-
-# DTYPE TO NODATA MAP
-# Based on: https://github.com/OSGeo/gdal/blob/v3.12.1/swig/python/gdal-utils/osgeo_utils/gdal_calc.py#L49-L66
-# And: https://github.com/rasterio/rasterio/blob/1.5.0/rasterio/dtypes.py#L91-L103
-_NODATA_DTYPE_MAP = {
-    1: 255,  # GDT_Byte
-    2: 65535,  # GDT_UInt16
-    3: -32768,  # GDT_Int16
-    4: 4294967295,  # GDT_UInt32
-    5: -2147483648,  # GDT_Int32
-    6: numpy.nan,  # GDT_Float32
-    7: numpy.nan,  # GDT_Float64
-    8: None,  # GDT_CInt16
-    9: None,  # GDT_CInt32
-    10: numpy.nan,  # GDT_CFloat32
-    11: numpy.nan,  # GDT_CFloat64
-    12: 18446744073709551615,  # GDT_UInt64
-    13: -9223372036854775808,  # GDT_Int64
-    14: -128,  # GDT_Int8
-    15: numpy.nan,  # GDT_Float16
-    16: numpy.nan,  # GDT_CFloat16
-}
 
 
 def _affine_has_rotation(affine: Affine) -> bool:
@@ -487,7 +469,9 @@ def _clip_from_disk(
     clip from disk if the file object is available
     """
     try:
-        rio_dataset = xds.rio._manager.acquire()
+        rio_dataset = _ensure_warped_vrt(
+            xds.rio._manager.acquire(), xds.rio._vrt_params
+        )
     except AttributeError:
         warnings.warn("File object not available, clipping in-memory.")
         return None

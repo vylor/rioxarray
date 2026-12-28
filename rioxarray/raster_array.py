@@ -29,6 +29,7 @@ from xarray.backends.file_manager import FileManager
 from xarray.core.dtypes import get_fill_value
 
 from rioxarray._convention._core import clean_convention
+from rioxarray._io_utils import _ensure_warped_vrt
 from rioxarray._spatial_utils import (
     _NODATA_DTYPE_MAP,
     _add_attrs_proj,
@@ -61,6 +62,7 @@ class RasterArray(XRasterBase):
         self._obj: xarray.DataArray
         # properties
         self._nodata: Optional[float] = None
+        self._vrt_params: Optional[dict[str, Any]] = None
         self._manager: Optional[FileManager] = (
             None  # https://github.com/vylor/rioxarray/issues/254
         )
@@ -180,7 +182,7 @@ class RasterArray(XRasterBase):
         # look in places used by `xarray.open_rasterio`
         if self._nodata is None:
             try:
-                self._nodata = self._manager.acquire().nodata  # type: ignore
+                self._nodata = _ensure_warped_vrt(self._manager.acquire(), self._vrt_params).nodata  # type: ignore
             except AttributeError:
                 try:
                     self._nodata = self._obj.attrs["nodatavals"][0]
@@ -1028,7 +1030,7 @@ class RasterArray(XRasterBase):
         # get the output profile from the rasterio object
         # if opened with xarray.open_rasterio()
         try:
-            out_profile = self._manager.acquire().profile  # type: ignore
+            out_profile = _ensure_warped_vrt(self._manager.acquire(), self._vrt_params).profile  # type: ignore
         except AttributeError:
             out_profile = {}
         out_profile.update(profile_kwargs)

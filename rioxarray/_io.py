@@ -7,6 +7,7 @@ Source file: https://github.com/pydata/xarray/blob/1d7bcbdc75b6d556c04e2c7d7a042
 """
 
 # pylint: disable=too-many-lines
+
 import contextlib
 import os
 import re
@@ -21,7 +22,6 @@ import numpy
 import rasterio
 from numpy.typing import NDArray
 from rasterio.errors import NotGeoreferencedWarning
-from rasterio.vrt import WarpedVRT
 from xarray import Dataset, IndexVariable
 from xarray.backends.common import BackendArray
 from xarray.backends.file_manager import CachingFileManager, FileManager
@@ -33,9 +33,13 @@ from xarray.core.dtypes import maybe_promote
 from xarray.core.utils import is_scalar
 from xarray.core.variable import as_variable
 
-from rioxarray._spatial_utils import (
+from rioxarray._io_utils import (
     FILL_VALUE_NAMES,
     UNWANTED_RIO_ATTRS,
+    SingleBandDatasetReader,
+    _ensure_warped_vrt,
+)
+from rioxarray._spatial_utils import (
     _generate_spatial_coords,
 )
 from rioxarray.exceptions import RioXarrayError
@@ -43,120 +47,6 @@ from rioxarray.exceptions import RioXarrayError
 # TODO: should this be GDAL_LOCK instead?
 RASTERIO_LOCK = SerializableLock()
 NO_LOCK = contextlib.nullcontext()
-
-
-def _ensure_warped_vrt(riods, vrt_params):
-    """
-    Ensuire the dataset is represented as a warped vrt
-    """
-    if vrt_params is None:
-        return riods
-    if isinstance(riods, SingleBandDatasetReader):
-        riods._create_vrt(vrt_params)
-    else:
-        riods = WarpedVRT(riods, **vrt_params)
-    return riods
-
-
-class SingleBandDatasetReader:
-    """
-    Hack to have a DatasetReader behave like it only has one band
-    """
-
-    def __init__(self, riods, bidx, vrt_params=None) -> None:
-        self._riods = riods
-        self._bidx = bidx
-        self._vrt_params = vrt_params
-        self._create_vrt(vrt_params=vrt_params)
-
-    def __getattr__(self, __name: str) -> Any:
-        return getattr(self._riods, __name)
-
-    def _create_vrt(self, vrt_params):
-        if vrt_params is not None and not isinstance(self._riods, WarpedVRT):
-            self._riods = WarpedVRT(self._riods, **vrt_params)
-        self._vrt_params = vrt_params
-
-    @property
-    def name(self):
-        """
-        str: name of the dataset. Usually the path.
-        """
-        if isinstance(self._riods, rasterio.vrt.WarpedVRT):
-            return self._riods.src_dataset.name
-        return self._riods.name
-
-    @property
-    def count(self):
-        """
-        int: band count
-        """
-        return 1
-
-    @property
-    def nodata(self):
-        """
-        Nodata value for the band
-        """
-        return self._riods.nodatavals[self._bidx]
-
-    @property
-    def offsets(self):
-        """
-        Offset value for the band
-        """
-        return [self._riods.offsets[self._bidx]]
-
-    @property
-    def scales(self):
-        """
-        Scale value for the band
-        """
-        return [self._riods.scales[self._bidx]]
-
-    @property
-    def units(self):
-        """
-        Unit for the band
-        """
-        return [self._riods.units[self._bidx]]
-
-    @property
-    def descriptions(self):
-        """
-        Description for the band
-        """
-        return [self._riods.descriptions[self._bidx]]
-
-    @property
-    def dtypes(self):
-        """
-        dtype for the band
-        """
-        return [self._riods.dtypes[self._bidx]]
-
-    @property
-    def indexes(self):
-        """
-        indexes for the band
-        """
-        return [self._riods.indexes[self._bidx]]
-
-    def read(self, indexes=None, **kwargs):  # pylint: disable=unused-argument
-        """
-        read data for the band
-        """
-        if numpy.isscalar(indexes):
-            indexes = self._bidx + 1
-        else:
-            indexes = [self._bidx + 1]
-        return self._riods.read(indexes=indexes, **kwargs)
-
-    def tags(self, bidx=None, **kwargs):  # pylint: disable=unused-argument
-        """
-        read tags for the band
-        """
-        return self._riods.tags(bidx=self._bidx + 1, **kwargs)
 
 
 RasterioReader = Union[
@@ -1273,4 +1163,5 @@ def open_rasterio(
     # Make the file closeable
     result.set_close(manager.close)
     result.rio._manager = manager
+    result.rio._vrt_params = vrt_params
     return result

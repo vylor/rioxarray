@@ -822,6 +822,36 @@ def test_clip__from_disk__mask_and_scale(
         assert numpy.isnan(clipped.rio.nodata)
 
 
+def test_clip__from_disk__warped_vrt():
+    with (
+        rasterio.open(
+            os.path.join(TEST_COMPARE_DATA_DIR, "small_dem_3m_merged.tif")
+        ) as src,
+        rasterio.vrt.WarpedVRT(src, crs="EPSG:4326") as vrt,
+        rioxarray.open_rasterio(vrt) as xds,
+    ):
+        left, bottom, right, top = xds.isel(
+            x=slice(10, 15), y=slice(5, 10)
+        ).rio.bounds()
+        geometries = [
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [left, bottom],
+                        [left, top],
+                        [right, top],
+                        [right, bottom],
+                        [left, bottom],
+                    ]
+                ],
+            }
+        ]
+        clipped = xds.rio.clip(geometries, from_disk=True)
+        assert_almost_equal(clipped.rio.bounds(), (left, bottom, right, top), decimal=4)
+        assert clipped.rio.crs == xds.rio.crs
+
+
 @pytest.fixture
 def dummy_dataset_non_geospatial():
     ds = xarray.Dataset(
