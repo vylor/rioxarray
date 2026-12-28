@@ -455,12 +455,18 @@ def _clip_from_disk(
         warnings.warn("File object not available, clipping in-memory.")
         return None
 
+    out_nodata = (
+        _NODATA_DTYPE_MAP.get(dtype_rev[xds.dtype.name])
+        if rio_dataset.nodata is None
+        else None
+    )
     out_image, out_transform = rasterio.mask.mask(
         rio_dataset,
         geometries,
         all_touched=all_touched,
         invert=invert,
         crop=drop,
+        nodata=out_nodata,
     )
     if xds.rio.encoded_nodata is not None and not numpy.isnan(xds.rio.encoded_nodata):
         out_image = out_image.astype(numpy.float64)
@@ -480,6 +486,11 @@ def _clip_from_disk(
         attrs=xds.attrs.copy(),
     ).rio.write_transform(out_transform, inplace=True)
     cropped_ds.encoding = xds.encoding.copy()
+    if out_nodata is not None:
+        cropped_ds = cropped_ds.rio.write_nodata(out_nodata, inplace=True)
+        warnings.warn(
+            f"Nodata value not found. Using default nodata value: {out_nodata}."
+        )
     return cropped_ds
 
 
@@ -505,7 +516,16 @@ def _clip_xarray(
         clip_mask_arr,
         dims=(xds.rio.y_dim, xds.rio.x_dim),
     )
-    cropped_ds = xds.where(clip_mask_xray)
+    dst_nodata = xds.rio._get_dst_nodata(None)
+    cropped_ds = xds.where(clip_mask_xray, other=dst_nodata)
+    if dst_nodata is not None:
+        cropped_ds = cropped_ds.rio.write_nodata(
+            dst_nodata, encoded=xds.rio.encoded_nodata is not None, inplace=True
+        )
+        if xds.rio.encoded_nodata is None and xds.rio.nodata is None:
+            warnings.warn(
+                f"Nodata value not found. Using default nodata value: {dst_nodata}."
+            )
     if drop:
         cropped_ds.rio.set_spatial_dims(
             x_dim=xds.rio.x_dim, y_dim=xds.rio.y_dim, inplace=True
@@ -515,16 +535,4 @@ def _clip_xarray(
                 numpy.ma.masked_array(clip_mask_arr, ~clip_mask_arr)
             )
         )
-    if xds.rio.nodata is not None and not numpy.isnan(xds.rio.nodata):
-        cropped_ds = cropped_ds.fillna(xds.rio.nodata)
-    elif (
-        xds.rio.nodata is None
-        and numpy.issubdtype(xds.dtype, numpy.integer)
-        and (default_nodata := _NODATA_DTYPE_MAP.get(dtype_rev[xds.dtype.name]))
-        is not None
-    ):
-        cropped_ds = cropped_ds.fillna(default_nodata).rio.write_nodata(
-            default_nodata, inplace=True
-        )
-
-    return cropped_ds.astype(xds.dtype)
+    return cropped_ds
