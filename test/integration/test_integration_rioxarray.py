@@ -2365,6 +2365,68 @@ def test_reproject__nodata_overrides_source_nodata():
     assert reprojected.rio.nodata == -9
 
 
+@pytest.fixture
+def nodata_by_var_dataset():
+    coords = {"x": [0.5, 1.5], "y": [1.5, 0.5]}
+    return xarray.Dataset(
+        {
+            "red": (("y", "x"), numpy.array([[1, 2], [3, 4]], dtype="int16")),
+            "mask": (("y", "x"), numpy.array([[5, 6], [7, 8]], dtype="uint8")),
+            "temp": (("y", "x"), numpy.array([[9, 10], [11, 12]], dtype="float32")),
+            "meta": 1,
+        },
+        coords=coords,
+    ).rio.write_crs("EPSG:4326")
+
+
+@pytest.mark.parametrize("method", ["reproject", "reproject_match"])
+def test_reproject__nodata_by_variable(method, nodata_by_var_dataset):
+    nodata = {"red": -9, "mask": 200, "temp": None}
+    if method == "reproject":
+        reprojected = nodata_by_var_dataset.rio.reproject(
+            "EPSG:4326",
+            transform=Affine(1, 0, 0, 0, -1, 2),
+            shape=(2, 3),
+            nodata=nodata,
+        )
+    else:
+        match = xarray.DataArray(
+            numpy.zeros((2, 3)),
+            dims=("y", "x"),
+            coords={"x": [0.5, 1.5, 2.5], "y": [1.5, 0.5]},
+        ).rio.write_crs("EPSG:4326")
+        reprojected = nodata_by_var_dataset.rio.reproject_match(match, nodata=nodata)
+
+    assert_array_equal(reprojected.red, [[1, 2, -9], [3, 4, -9]])
+    assert reprojected.red.rio.nodata == -9
+    assert_array_equal(reprojected["mask"], [[5, 6, 200], [7, 8, 200]])
+    assert reprojected["mask"].rio.nodata == 200
+    # None is the same as leaving the variable out: use the default for the dtype
+    assert_array_equal(reprojected.temp, [[9, 10, numpy.nan], [11, 12, numpy.nan]])
+    assert numpy.isnan(reprojected.temp.rio.nodata)
+    assert reprojected.meta == 1
+
+
+def test_reproject__nodata_by_variable__partial(nodata_by_var_dataset):
+    nodata_by_var_dataset["mask"] = nodata_by_var_dataset["mask"].rio.write_nodata(100)
+    reprojected = nodata_by_var_dataset.rio.reproject(
+        "EPSG:4326",
+        transform=Affine(1, 0, 0, 0, -1, 2),
+        shape=(2, 3),
+        nodata={"red": -9},
+    )
+    assert reprojected.red.rio.nodata == -9
+    assert reprojected["mask"].rio.nodata == 100
+    assert_array_equal(reprojected["mask"], [[5, 6, 100], [7, 8, 100]])
+
+
+@pytest.mark.parametrize("method", ["reproject", "reproject_match"])
+def test_reproject__nodata_by_variable__missing_variable(method, nodata_by_var_dataset):
+    target = "EPSG:4326" if method == "reproject" else nodata_by_var_dataset
+    with pytest.raises(RioXarrayError, match=r"not found in the dataset: \['blue'\]"):
+        getattr(nodata_by_var_dataset.rio, method)(target, nodata={"blue": 0})
+
+
 def test_get_crs_dataset():
     test_ds = xarray.Dataset()
     test_ds = test_ds.rio.write_crs(4326)
