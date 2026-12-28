@@ -5,6 +5,7 @@ Latest
 ------
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 - ENH: Allow ``nodata`` to be a mapping of variable names to values in ``Dataset.rio.reproject`` and ``Dataset.rio.reproject_match`` (#720)
+- BUG:clip: Preserve nodata when from_disk=True & dtype with mask (#994)
 
 0.25.3
 ------
