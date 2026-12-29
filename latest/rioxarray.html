@@ -169,8 +169,11 @@ from multiple threads or processes. However, a new file handle is opened on
 each request.</p>
 </p></li>
 <li><p><strong>masked</strong> (<em>bool</em><em>, </em><em>optional</em>) – If True, read the mask and set values to NaN. Defaults to False.</p></li>
-<li><p><strong>mask_and_scale</strong> (<em>bool</em><em>, </em><em>default=False</em>) – Lazily scale (using the <cite>scales</cite> and <cite>offsets</cite> from rasterio) and mask.
-If the _Unsigned attribute is present treat integer arrays as unsigned.</p></li>
+<li><p><strong>mask_and_scale</strong> (<em>bool</em><em>, </em><em>default=False</em>) – Lazily scale (using the <code class="docutils literal notranslate"><span class="pre">scales</span></code> and <code class="docutils literal notranslate"><span class="pre">offsets</span></code> from rasterio) and mask.
+GDAL 3.6+ always encodes _Unsigned netCDF attribute for integer arrays.
+GDAL handles valid ranges by default. This can be disabled with the
+GDAL open option <code class="docutils literal notranslate"><span class="pre">HONOUR_VALID_RANGE=NO</span></code>
+(<a class="reference external" href="https://gdal.org/en/stable/drivers/raster/netcdf.html#open-options">https://gdal.org/en/stable/drivers/raster/netcdf.html#open-options</a>).</p></li>
 <li><p><strong>variable</strong> (<em>str</em><em> or </em><em>list</em><em> or </em><em>tuple</em><em>, </em><em>optional</em>) – Variable name or names to use to filter loading.</p></li>
 <li><p><strong>group</strong> (<em>str</em><em> or </em><em>list</em><em> or </em><em>tuple</em><em>, </em><em>optional</em>) – Group name or names to use to filter loading.</p></li>
 <li><p><strong>default_name</strong> (<em>str</em><em>, </em><em>optional</em>) – The name of the data array if none exists. Default is None.</p></li>
