@@ -362,8 +362,7 @@ def test_open_rasterio_mask_chunk_clip():
         subset = xdi.isel(x=slice(150, 160), y=slice(100, 150))
         comp_subset = subset.isel(x=slice(1, None), y=slice(1, None))
         # add transform for test
-        comp_subset.rio.write_transform()
-
+        comp_subset.rio.write_transform(inplace=True)
         geometries = [
             {
                 "type": "Polygon",
