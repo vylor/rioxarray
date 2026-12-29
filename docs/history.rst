@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- BUG: Use full pixel step length for resolution with shear or rotation
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 - BUG:clip: Preserve nodata when from_disk=True & dtype with mask (#994)
 
