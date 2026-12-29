@@ -86,6 +86,7 @@
 <span class="sd">"""</span>
 
 <span class="c1"># pylint: disable=too-many-lines</span>
+
 <span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
@@ -100,7 +101,6 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">rasterio</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">NDArray</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rasterio.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">NotGeoreferencedWarning</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rasterio.vrt</span><span class="w"> </span><span class="kn">import</span> <span class="n">WarpedVRT</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">xarray</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span><span class="p">,</span> <span class="n">IndexVariable</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">xarray.backends.common</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackendArray</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">xarray.backends.file_manager</span><span class="w"> </span><span class="kn">import</span> <span class="n">CachingFileManager</span><span class="p">,</span> <span class="n">FileManager</span>
@@ -112,9 +112,13 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">xarray.core.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_scalar</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">xarray.core.variable</span><span class="w"> </span><span class="kn">import</span> <span class="n">as_variable</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray._spatial_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray._io_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">FILL_VALUE_NAMES</span><span class="p">,</span>
     <span class="n">UNWANTED_RIO_ATTRS</span><span class="p">,</span>
+    <span class="n">SingleBandDatasetReader</span><span class="p">,</span>
+    <span class="n">_ensure_warped_vrt</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray._spatial_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">_generate_spatial_coords</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rioxarray.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">RioXarrayError</span>
@@ -122,120 +126,6 @@
 <span class="c1"># TODO: should this be GDAL_LOCK instead?</span>
 <span class="n">RASTERIO_LOCK</span> <span class="o">=</span> <span class="n">SerializableLock</span><span class="p">()</span>
 <span class="n">NO_LOCK</span> <span class="o">=</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">nullcontext</span><span class="p">()</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_ensure_warped_vrt</span><span class="p">(</span><span class="n">riods</span><span class="p">,</span> <span class="n">vrt_params</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Ensuire the dataset is represented as a warped vrt</span>
-<span class="sd">    """</span>
-    <span class="k">if</span> <span class="n">vrt_params</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">riods</span>
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">riods</span><span class="p">,</span> <span class="n">SingleBandDatasetReader</span><span class="p">):</span>
-        <span class="n">riods</span><span class="o">.</span><span class="n">_create_vrt</span><span class="p">(</span><span class="n">vrt_params</span><span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">riods</span> <span class="o">=</span> <span class="n">WarpedVRT</span><span class="p">(</span><span class="n">riods</span><span class="p">,</span> <span class="o">**</span><span class="n">vrt_params</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">riods</span>
-
-
-<span class="k">class</span><span class="w"> </span><span class="nc">SingleBandDatasetReader</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Hack to have a DatasetReader behave like it only has one band</span>
-<span class="sd">    """</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">riods</span><span class="p">,</span> <span class="n">bidx</span><span class="p">,</span> <span class="n">vrt_params</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span> <span class="o">=</span> <span class="n">riods</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span> <span class="o">=</span> <span class="n">bidx</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_vrt_params</span> <span class="o">=</span> <span class="n">vrt_params</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_create_vrt</span><span class="p">(</span><span class="n">vrt_params</span><span class="o">=</span><span class="n">vrt_params</span><span class="p">)</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__getattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">__name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="p">,</span> <span class="n">__name</span><span class="p">)</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_create_vrt</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">vrt_params</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">vrt_params</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="p">,</span> <span class="n">WarpedVRT</span><span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span> <span class="o">=</span> <span class="n">WarpedVRT</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="p">,</span> <span class="o">**</span><span class="n">vrt_params</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_vrt_params</span> <span class="o">=</span> <span class="n">vrt_params</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">name</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        str: name of the dataset. Usually the path.</span>
-<span class="sd">        """</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="p">,</span> <span class="n">rasterio</span><span class="o">.</span><span class="n">vrt</span><span class="o">.</span><span class="n">WarpedVRT</span><span class="p">):</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">src_dataset</span><span class="o">.</span><span class="n">name</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">name</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">count</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        int: band count</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="mi">1</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">nodata</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Nodata value for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">nodatavals</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">offsets</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Offset value for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">offsets</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">scales</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Scale value for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">scales</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">units</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Unit for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">units</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">descriptions</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Description for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">descriptions</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">dtypes</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        dtype for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">dtypes</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">indexes</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        indexes for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">indexes</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span><span class="p">]]</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">indexes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>  <span class="c1"># pylint: disable=unused-argument</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        read data for the band</span>
-<span class="sd">        """</span>
-        <span class="k">if</span> <span class="n">numpy</span><span class="o">.</span><span class="n">isscalar</span><span class="p">(</span><span class="n">indexes</span><span class="p">):</span>
-            <span class="n">indexes</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span> <span class="o">+</span> <span class="mi">1</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">indexes</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">indexes</span><span class="o">=</span><span class="n">indexes</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">tags</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">bidx</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>  <span class="c1"># pylint: disable=unused-argument</span>
-<span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        read tags for the band</span>
-<span class="sd">        """</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_riods</span><span class="o">.</span><span class="n">tags</span><span class="p">(</span><span class="n">bidx</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_bidx</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
 
 <span class="n">RasterioReader</span> <span class="o">=</span> <span class="n">Union</span><span class="p">[</span>
@@ -1354,6 +1244,7 @@
     <span class="c1"># Make the file closeable</span>
     <span class="n">result</span><span class="o">.</span><span class="n">set_close</span><span class="p">(</span><span class="n">manager</span><span class="o">.</span><span class="n">close</span><span class="p">)</span>
     <span class="n">result</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">_manager</span> <span class="o">=</span> <span class="n">manager</span>
+    <span class="n">result</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">_vrt_params</span> <span class="o">=</span> <span class="n">vrt_params</span>
     <span class="k">return</span> <span class="n">result</span></div>
 
 </pre></div>
