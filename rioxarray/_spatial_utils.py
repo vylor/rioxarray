@@ -60,7 +60,7 @@ def _affine_has_rotation(affine: Affine) -> bool:
     -------
     bool
     """
-    return affine.b == affine.d != 0
+    return affine.b != 0 or affine.d != 0
 
 
 def _resolution(affine: Affine) -> tuple[float, float]:
