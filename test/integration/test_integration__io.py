@@ -1245,7 +1245,7 @@ def test_unsigned__round_trip__to_netcdf(open_rasterio, tmp_path, mask_and_scale
             # the _Unsigned encoding is lost by to_netcdf
             # if mask_and_scale is not enabled due to the
             # _Unsigned connection in CFMaskCoder
-            # https://github.com/pydata/xarray/blob/3c457d04fcb60325ae8e418cf8268ad97cde027e/xarray/coding/variables.py#L287
+            # https://github.com/pydata/xarray/issues/12224
             assert "_Unsigned" in rds_round_trip.encoding
         assert rds_round_trip.attrs["_FillValue"] == 32767
 
@@ -1281,9 +1281,9 @@ def test_unsigned__round_trip__to_netcdf__xarray(
 ):
     # GDAL 3.6+ always encodes _Unsigned netCDF attribute
     test_file = os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc")
-    generated_file = tmp_path / "tmmx.tif"
+    generated_file = tmp_path / "tmmx.nc"
     with xarray.open_dataset(test_file, mask_and_scale=mask_and_scale) as xds:
-        xds.air_temperature.rio.to_raster(generated_file)
+        xds.air_temperature.to_netcdf(generated_file)
     with open_rasterio(
         generated_file, mask_and_scale=False, default_name="air_temperature"
     ) as rds_round_trip:
@@ -1296,7 +1296,12 @@ def test_unsigned__round_trip__to_netcdf__xarray(
             ]
         ) == numpy.uint16(821)
         assert "_Unsigned" not in rds_round_trip.attrs
-        assert "_Unsigned" not in rds_round_trip.encoding
+        if mask_and_scale:
+            # the _Unsigned encoding is lost by to_netcdf
+            # if mask_and_scale is not enabled due to the
+            # _Unsigned connection in CFMaskCoder
+            # https://github.com/pydata/xarray/issues/12224
+            assert "_Unsigned" in rds_round_trip.encoding
         assert rds_round_trip.attrs["_FillValue"] == 32767
 
 
