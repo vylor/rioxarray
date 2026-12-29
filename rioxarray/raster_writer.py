@@ -16,7 +16,7 @@ from rasterio.rpc import RPC
 from rasterio.windows import Window
 from xarray.conventions import encode_cf_variable
 
-from rioxarray._io import FILL_VALUE_NAMES, UNWANTED_RIO_ATTRS
+from rioxarray._io_utils import FILL_VALUE_NAMES, UNWANTED_RIO_ATTRS
 from rioxarray.exceptions import RioXarrayError
 
 try:
