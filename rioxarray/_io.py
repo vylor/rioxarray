@@ -756,7 +756,7 @@ def _prepare_dask(
     riods: RasterioReader,
     filename: Union[str, os.PathLike],
     chunks: Union[int, tuple, dict],
-    bidx: Optional[int] = None,
+    read_options: dict[str, Any],
 ) -> DataArray:
     """
     Prepare the data for dask computations
@@ -784,10 +784,9 @@ def _prepare_dask(
         # xarray wants chunks as a dict rather than a tuple
         chunks = dict(zip(result.dims, chunks, strict=True))  # type: ignore[arg-type]
 
-    token_filename = filename
-    if bidx is not None:
-        token_filename = f"{filename}-{bidx}"
-    token = tokenize(token_filename, mtime, chunks)
+    # the options change the data, so arrays opened with different
+    # options need different dask keys
+    token = tokenize(filename, mtime, chunks, read_options)
     name_prefix = f"open_rasterio-{token}"
     return result.chunk(chunks, name_prefix=name_prefix, token=token)
 
@@ -1134,7 +1133,12 @@ def open_rasterio(
             riods=riods,
             filename=filename,
             chunks=chunks,
-            bidx=open_kwargs.get("bidx"),
+            read_options={
+                "masked": masked,
+                "mask_and_scale": mask_and_scale,
+                "vrt_params": vrt_params,
+                **open_kwargs,
+            },
         )
     else:
         result.encoding["preferred_chunks"] = {
