@@ -5,6 +5,7 @@ Latest
 ------
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 - BUG:clip: Preserve nodata when from_disk=True & dtype with mask (#994)
+- BUG: Raise a clear error in ``Dataset.rio.to_raster`` when ``nodata`` is not the same for all variables (#632)
 - BUG:clip: Mask & scale when from_disk=True (#995)
 - BUG:clip: Enable WarpedVRT when from_disk=True (#999)
 - BUG: Let GDAL handle _Unsigned logic (#1002)

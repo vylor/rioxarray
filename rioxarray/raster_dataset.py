@@ -558,11 +558,22 @@ class RasterDataset(XRasterBase):
         data_array.attrs["long_name"] = long_name
 
         use_encoded_nodatavals = bool(encoded_nodatavals)
-        nodatavals = encoded_nodatavals if use_encoded_nodatavals else attr_nodatavals
+        # Missing data is NaN when the nodata is encoded, and it is replaced
+        # with the encoded nodata when writing. So, variables without nodata
+        # or with NaN can be combined with it, but other values cannot.
+        nodatavals = (
+            encoded_nodatavals
+            + [
+                nodataval
+                for nodataval in attr_nodatavals
+                if nodataval is not None and not numpy.isnan(nodataval)
+            ]
+            if use_encoded_nodatavals
+            else attr_nodatavals
+        )
         nodata = nodatavals[0]
-        if (
-            all(nodataval == nodata for nodataval in nodatavals)
-            or numpy.isnan(nodatavals).all()
+        if all(nodataval == nodata for nodataval in nodatavals) or all(
+            nodataval is not None and numpy.isnan(nodataval) for nodataval in nodatavals
         ):
             data_array = data_array.rio.write_nodata(
                 nodata, inplace=True, encoded=use_encoded_nodatavals
@@ -570,7 +581,7 @@ class RasterDataset(XRasterBase):
         else:
             raise RioXarrayError(
                 "All nodata values must be the same when exporting to raster. "
-                f"Current values: {attr_nodatavals}"
+                f"Current values: {nodatavals}"
             )
         if self.crs is not None:
             data_array = data_array.rio.write_crs(self.crs, inplace=True)

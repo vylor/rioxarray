@@ -2198,6 +2198,76 @@ def test_to_raster__dataset__different_nodata(tmpdir):
             rds.rio.to_raster(str(tmp_raster))
 
 
+def _build_nodata_dataset(*nodata_kwargs):
+    """Build a dataset with a variable for each set of rio.write_nodata kwargs"""
+    dataset = xarray.Dataset(
+        {
+            f"var_{iii}": (("y", "x"), numpy.array([[1.0, 2.0], [3.0, numpy.nan]]))
+            for iii in range(len(nodata_kwargs))
+        },
+        coords={"y": [1.5, 0.5], "x": [0.5, 1.5]},
+    )
+    for data_var, kwargs in zip(dataset.data_vars, nodata_kwargs):
+        if kwargs is not None:
+            dataset[data_var].rio.write_nodata(inplace=True, **kwargs)
+    return dataset
+
+
+@pytest.mark.parametrize(
+    "nodata_kwargs, current_values",
+    [
+        # nodata missing on one of the variables
+        ([{"input_nodata": -9999}, None], r"-9999\.0.*None"),
+        ([None, {"input_nodata": -9999}], r"None.*-9999\.0"),
+        ([{"input_nodata": numpy.nan}, None], r"nan.*None"),
+        # encoded nodata with a different nodata on another variable
+        (
+            [{"input_nodata": -9999, "encoded": True}, {"input_nodata": 0}],
+            r"-9999\.0.*0\.0",
+        ),
+        (
+            [{"input_nodata": 0}, {"input_nodata": -9999, "encoded": True}],
+            r"-9999\.0.*0\.0",
+        ),
+        (
+            [{"input_nodata": numpy.nan, "encoded": True}, {"input_nodata": 0}],
+            r"nan.*0\.0",
+        ),
+        (
+            [
+                {"input_nodata": -9999, "encoded": True},
+                {"input_nodata": 0, "encoded": True},
+            ],
+            r"-9999\.0.*0\.0",
+        ),
+    ],
+)
+def test_to_raster__dataset__inconsistent_nodata(
+    nodata_kwargs, current_values, tmp_path
+):
+    dataset = _build_nodata_dataset(*nodata_kwargs)
+    with pytest.raises(
+        RioXarrayError,
+        match=r"All nodata values must be the same.*Current values: \[.*"
+        + current_values,
+    ):
+        dataset.rio.to_raster(tmp_path / "nodata.tif")
+
+
+@pytest.mark.parametrize(
+    "other_kwargs", [None, {"input_nodata": numpy.nan}, {"input_nodata": -9999}]
+)
+def test_to_raster__dataset__encoded_nodata(other_kwargs, tmp_path):
+    """NaN is replaced with the encoded nodata, so these can be combined"""
+    dataset = _build_nodata_dataset(
+        {"input_nodata": -9999, "encoded": True}, other_kwargs
+    )
+    dataset.rio.to_raster(tmp_path / "nodata.tif")
+    with rasterio.open(tmp_path / "nodata.tif") as rds:
+        assert rds.nodata == -9999
+        assert rds.read().tolist() == [[[1, 2], [3, -9999]]] * 2
+
+
 @pytest.mark.parametrize("windowed", [True, False])
 def test_to_raster__different_dtype(tmp_path, windowed):
     test_da = xarray.DataArray(
