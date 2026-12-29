@@ -362,8 +362,7 @@ def test_open_rasterio_mask_chunk_clip():
         subset = xdi.isel(x=slice(150, 160), y=slice(100, 150))
         comp_subset = subset.isel(x=slice(1, None), y=slice(1, None))
         # add transform for test
-        comp_subset.rio.write_transform()
-
+        comp_subset.rio.write_transform(inplace=True)
         geometries = [
             {
                 "type": "Polygon",
@@ -1175,6 +1174,7 @@ def test_open_cog(lock):
 
 
 def test_mask_and_scale(open_rasterio):
+    # GDAL 3.6+ always encodes _Unsigned netCDF attribute
     test_file = os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc")
     with open_rasterio(test_file, mask_and_scale=True) as rds:
         rds = _ensure_dataset(rds)
@@ -1199,6 +1199,112 @@ def test_mask_and_scale(open_rasterio):
         assert "_FillValue" not in attrs
 
 
+@pytest.mark.parametrize("mask_and_scale", [True, False])
+def test_unsigned__round_trip__to_raster(open_rasterio, tmp_path, mask_and_scale):
+    # GDAL 3.6+ always encodes _Unsigned netCDF attribute
+    test_file = os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc")
+    generated_file = tmp_path / "tmmx.tif"
+    with open_rasterio(test_file, mask_and_scale=mask_and_scale) as rds:
+        _ensure_dataset(rds).air_temperature.rio.to_raster(generated_file)
+    with open_rasterio(
+        generated_file, mask_and_scale=False, default_name="air_temperature"
+    ) as rds_round_trip:
+        if isinstance(rds_round_trip, xarray.Dataset):
+            rds_round_trip = rds_round_trip.air_temperature
+        assert numpy.nanmin(rds_round_trip.values) == numpy.uint16(287)
+        assert numpy.nanmax(
+            rds_round_trip.values[
+                rds_round_trip.values < rds_round_trip.attrs["_FillValue"]
+            ]
+        ) == numpy.uint16(821)
+        assert "_Unsigned" not in rds_round_trip.attrs
+        assert "_Unsigned" not in rds_round_trip.encoding
+        assert rds_round_trip.attrs["_FillValue"] == 32767
+
+
+@pytest.mark.parametrize("mask_and_scale", [True, False])
+def test_unsigned__round_trip__to_netcdf(open_rasterio, tmp_path, mask_and_scale):
+    # GDAL 3.6+ always encodes _Unsigned netCDF attribute
+    test_file = os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc")
+    generated_file = tmp_path / "tmmx.nc"
+    with open_rasterio(test_file, mask_and_scale=mask_and_scale) as rds:
+        _ensure_dataset(rds).to_netcdf(generated_file)
+    with open_rasterio(
+        generated_file, mask_and_scale=False, default_name="air_temperature"
+    ) as rds_round_trip:
+        if isinstance(rds_round_trip, xarray.Dataset):
+            rds_round_trip = rds_round_trip.air_temperature
+        assert numpy.nanmin(rds_round_trip.values) == numpy.uint16(287)
+        assert numpy.nanmax(
+            rds_round_trip.values[
+                rds_round_trip.values < rds_round_trip.attrs["_FillValue"]
+            ]
+        ) == numpy.uint16(821)
+        assert "_Unsigned" not in rds_round_trip.attrs
+        if mask_and_scale:
+            # the _Unsigned encoding is lost by to_netcdf
+            # if mask_and_scale is not enabled due to the
+            # _Unsigned connection in CFMaskCoder
+            # https://github.com/pydata/xarray/issues/12224
+            assert "_Unsigned" in rds_round_trip.encoding
+        assert rds_round_trip.attrs["_FillValue"] == 32767
+
+
+@pytest.mark.parametrize("mask_and_scale", [True, False])
+def test_unsigned__round_trip__to_raster__xarray(
+    open_rasterio, tmp_path, mask_and_scale
+):
+    # GDAL 3.6+ always encodes _Unsigned netCDF attribute
+    test_file = os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc")
+    generated_file = tmp_path / "tmmx.tif"
+    with xarray.open_dataset(test_file, mask_and_scale=mask_and_scale) as xds:
+        xds.air_temperature.rio.to_raster(generated_file)
+    with open_rasterio(
+        generated_file, mask_and_scale=False, default_name="air_temperature"
+    ) as rds_round_trip:
+        if isinstance(rds_round_trip, xarray.Dataset):
+            rds_round_trip = rds_round_trip.air_temperature
+        assert numpy.nanmin(rds_round_trip.values) == numpy.uint16(287)
+        assert numpy.nanmax(
+            rds_round_trip.values[
+                rds_round_trip.values < rds_round_trip.attrs["_FillValue"]
+            ]
+        ) == numpy.uint16(821)
+        assert "_Unsigned" not in rds_round_trip.attrs
+        assert "_Unsigned" not in rds_round_trip.encoding
+        assert rds_round_trip.attrs["_FillValue"] == 32767
+
+
+@pytest.mark.parametrize("mask_and_scale", [True, False])
+def test_unsigned__round_trip__to_netcdf__xarray(
+    open_rasterio, tmp_path, mask_and_scale
+):
+    # GDAL 3.6+ always encodes _Unsigned netCDF attribute
+    test_file = os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc")
+    generated_file = tmp_path / "tmmx.nc"
+    with xarray.open_dataset(test_file, mask_and_scale=mask_and_scale) as xds:
+        xds.air_temperature.to_netcdf(generated_file)
+    with open_rasterio(
+        generated_file, mask_and_scale=False, default_name="air_temperature"
+    ) as rds_round_trip:
+        if isinstance(rds_round_trip, xarray.Dataset):
+            rds_round_trip = rds_round_trip.air_temperature
+        assert numpy.nanmin(rds_round_trip.values) == numpy.uint16(287)
+        assert numpy.nanmax(
+            rds_round_trip.values[
+                rds_round_trip.values < rds_round_trip.attrs["_FillValue"]
+            ]
+        ) == numpy.uint16(821)
+        assert "_Unsigned" not in rds_round_trip.attrs
+        if mask_and_scale:
+            # the _Unsigned encoding is lost by to_netcdf
+            # if mask_and_scale is not enabled due to the
+            # _Unsigned connection in CFMaskCoder
+            # https://github.com/pydata/xarray/issues/12224
+            assert "_Unsigned" in rds_round_trip.encoding
+        assert rds_round_trip.attrs["_FillValue"] == 32767
+
+
 def test_no_mask_and_scale(open_rasterio):
     with open_rasterio(
         os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc"),
@@ -1212,6 +1318,7 @@ def test_no_mask_and_scale(open_rasterio):
         source = test_encoding.pop("source")
         _assert_tmmx_source(source)
         assert test_encoding == {
+            "_Unsigned": "true",
             "_FillValue": 32767.0,
             "grid_mapping": "crs",
             "dtype": "uint16",
@@ -1219,10 +1326,10 @@ def test_no_mask_and_scale(open_rasterio):
             "preferred_chunks": {"band": 1, "x": 1386, "y": 585},
         }
         attrs = rds.air_temperature.attrs
-        assert attrs["_Unsigned"] == "true"
         assert attrs["add_offset"] == 220.0
         assert attrs["scale_factor"] == 0.1
         assert "_FillValue" not in attrs
+        assert "_Unsigned" not in attrs
 
 
 def test_mask_and_scale__select_band_values(open_rasterio, tmp_path):

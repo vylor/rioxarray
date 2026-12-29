@@ -7,6 +7,7 @@ Source file: https://github.com/pydata/xarray/blob/1d7bcbdc75b6d556c04e2c7d7a042
 """
 
 # pylint: disable=too-many-lines
+
 import contextlib
 import os
 import re
@@ -21,7 +22,6 @@ import numpy
 import rasterio
 from numpy.typing import NDArray
 from rasterio.errors import NotGeoreferencedWarning
-from rasterio.vrt import WarpedVRT
 from xarray import Dataset, IndexVariable
 from xarray.backends.common import BackendArray
 from xarray.backends.file_manager import CachingFileManager, FileManager
@@ -33,9 +33,13 @@ from xarray.core.dtypes import maybe_promote
 from xarray.core.utils import is_scalar
 from xarray.core.variable import as_variable
 
-from rioxarray._spatial_utils import (
+from rioxarray._io_utils import (
     FILL_VALUE_NAMES,
     UNWANTED_RIO_ATTRS,
+    SingleBandDatasetReader,
+    _ensure_warped_vrt,
+)
+from rioxarray._spatial_utils import (
     _generate_spatial_coords,
 )
 from rioxarray.exceptions import RioXarrayError
@@ -45,135 +49,9 @@ RASTERIO_LOCK = SerializableLock()
 NO_LOCK = contextlib.nullcontext()
 
 
-def _ensure_warped_vrt(riods, vrt_params):
-    """
-    Ensuire the dataset is represented as a warped vrt
-    """
-    if vrt_params is None:
-        return riods
-    if isinstance(riods, SingleBandDatasetReader):
-        riods._create_vrt(vrt_params)
-    else:
-        riods = WarpedVRT(riods, **vrt_params)
-    return riods
-
-
-class SingleBandDatasetReader:
-    """
-    Hack to have a DatasetReader behave like it only has one band
-    """
-
-    def __init__(self, riods, bidx, vrt_params=None) -> None:
-        self._riods = riods
-        self._bidx = bidx
-        self._vrt_params = vrt_params
-        self._create_vrt(vrt_params=vrt_params)
-
-    def __getattr__(self, __name: str) -> Any:
-        return getattr(self._riods, __name)
-
-    def _create_vrt(self, vrt_params):
-        if vrt_params is not None and not isinstance(self._riods, WarpedVRT):
-            self._riods = WarpedVRT(self._riods, **vrt_params)
-        self._vrt_params = vrt_params
-
-    @property
-    def name(self):
-        """
-        str: name of the dataset. Usually the path.
-        """
-        if isinstance(self._riods, rasterio.vrt.WarpedVRT):
-            return self._riods.src_dataset.name
-        return self._riods.name
-
-    @property
-    def count(self):
-        """
-        int: band count
-        """
-        return 1
-
-    @property
-    def nodata(self):
-        """
-        Nodata value for the band
-        """
-        return self._riods.nodatavals[self._bidx]
-
-    @property
-    def offsets(self):
-        """
-        Offset value for the band
-        """
-        return [self._riods.offsets[self._bidx]]
-
-    @property
-    def scales(self):
-        """
-        Scale value for the band
-        """
-        return [self._riods.scales[self._bidx]]
-
-    @property
-    def units(self):
-        """
-        Unit for the band
-        """
-        return [self._riods.units[self._bidx]]
-
-    @property
-    def descriptions(self):
-        """
-        Description for the band
-        """
-        return [self._riods.descriptions[self._bidx]]
-
-    @property
-    def dtypes(self):
-        """
-        dtype for the band
-        """
-        return [self._riods.dtypes[self._bidx]]
-
-    @property
-    def indexes(self):
-        """
-        indexes for the band
-        """
-        return [self._riods.indexes[self._bidx]]
-
-    def read(self, indexes=None, **kwargs):  # pylint: disable=unused-argument
-        """
-        read data for the band
-        """
-        if numpy.isscalar(indexes):
-            indexes = self._bidx + 1
-        else:
-            indexes = [self._bidx + 1]
-        return self._riods.read(indexes=indexes, **kwargs)
-
-    def tags(self, bidx=None, **kwargs):  # pylint: disable=unused-argument
-        """
-        read tags for the band
-        """
-        return self._riods.tags(bidx=self._bidx + 1, **kwargs)
-
-
 RasterioReader = Union[
     rasterio.io.DatasetReader, rasterio.vrt.WarpedVRT, SingleBandDatasetReader
 ]
-
-
-def _get_unsigned_dtype(unsigned, dtype):
-    """
-    Based on: https://github.com/pydata/xarray/blob/abe1e613a96b000ae603c53d135828df532b952e/xarray/coding/variables.py#L306-L334
-    """
-    dtype = numpy.dtype(dtype)
-    if unsigned is True and dtype.kind == "i":
-        return numpy.dtype(f"u{dtype.itemsize}")
-    if unsigned is False and dtype.kind == "u":
-        return numpy.dtype(f"i{dtype.itemsize}")
-    return None
 
 
 class FileHandleLocal(threading.local):
@@ -296,7 +174,6 @@ class RasterioArrayWrapper(BackendArray):
         vrt_params=None,
         masked=False,
         mask_and_scale=False,
-        unsigned=False,
     ):
         self.manager = manager
         self.lock = lock
@@ -315,20 +192,6 @@ class RasterioArrayWrapper(BackendArray):
             raise ValueError("All bands should have the same dtype")
 
         dtype = _rasterio_to_numpy_dtype(dtypes)
-        if mask_and_scale and unsigned is not None:
-            self._unsigned_dtype = _get_unsigned_dtype(
-                unsigned=unsigned,
-                dtype=dtype,
-            )
-            if self._unsigned_dtype is not None and self._fill_value is not None:
-                self._fill_value = self._unsigned_dtype.type(self._fill_value)
-            if self._unsigned_dtype is None:
-                warnings.warn(
-                    f"variable {name!r} has _Unsigned attribute but is not "
-                    "of integer type. Ignoring attribute.",
-                    variables.SerializationWarning,
-                    stacklevel=3,
-                )
         if self.masked:
             self._dtype, self._fill_value = maybe_promote(dtype)
         else:
@@ -425,8 +288,6 @@ class RasterioArrayWrapper(BackendArray):
                     self.manager.acquire(needs_lock=False), self.vrt_params
                 )
                 out = riods.read(band_key, window=window, masked=self.masked)
-                if self._unsigned_dtype is not None:
-                    out = out.astype(self._unsigned_dtype)
                 if self.masked:
                     out = numpy.ma.filled(out.astype(self.dtype), self.fill_value)
                 if self.mask_and_scale:
@@ -937,7 +798,6 @@ def _handle_encoding(
     mask_and_scale: bool,
     masked: bool,
     da_name: Optional[Hashable],
-    unsigned: Union[bool, None],
 ) -> None:
     """
     Make sure encoding handled properly
@@ -961,16 +821,6 @@ def _handle_encoding(
         if "missing_value" in result.attrs:
             variables.pop_to(
                 result.attrs, result.encoding, "missing_value", name=da_name
-            )
-
-    if mask_and_scale and unsigned is not None and "_FillValue" in result.encoding:
-        unsigned_dtype = _get_unsigned_dtype(
-            unsigned=unsigned,
-            dtype=result.encoding["dtype"],
-        )
-        if unsigned_dtype is not None:
-            result.encoding["_FillValue"] = unsigned_dtype.type(
-                result.encoding["_FillValue"]
             )
 
 
@@ -1054,8 +904,11 @@ def open_rasterio(
     masked: bool, optional
         If True, read the mask and set values to NaN. Defaults to False.
     mask_and_scale: bool, default=False
-        Lazily scale (using the `scales` and `offsets` from rasterio) and mask.
-        If the _Unsigned attribute is present treat integer arrays as unsigned.
+        Lazily scale (using the ``scales`` and ``offsets`` from rasterio) and mask.
+        GDAL 3.6+ always encodes _Unsigned netCDF attribute for integer arrays.
+        GDAL handles valid ranges by default. This can be disabled with the
+        GDAL open option ``HONOUR_VALID_RANGE=NO``
+        (https://gdal.org/en/stable/drivers/raster/netcdf.html#open-options).
     variable: str or list or tuple, optional
         Variable name or names to use to filter loading.
     group: str or list or tuple, optional
@@ -1214,10 +1067,10 @@ def open_rasterio(
             )
         )
 
-    unsigned = None
     encoding: dict[Hashable, Any] = {}
-    if mask_and_scale and "_Unsigned" in attrs:
-        unsigned = variables.pop_to(attrs, encoding, "_Unsigned") == "true"
+    if "_Unsigned" in attrs:
+        # GDAL 3.6+ always encodes _Unsigned netCDF attribute for integer arrays.
+        variables.pop_to(attrs, encoding, "_Unsigned")
 
     if masked:
         encoding["dtype"] = str(_rasterio_to_numpy_dtype(riods.dtypes))
@@ -1231,7 +1084,6 @@ def open_rasterio(
             vrt_params=vrt_params,
             masked=masked,
             mask_and_scale=mask_and_scale,
-            unsigned=unsigned,
         )
     )
 
@@ -1261,7 +1113,6 @@ def open_rasterio(
         mask_and_scale=mask_and_scale,
         masked=masked,
         da_name=da_name,
-        unsigned=unsigned,
     )
     # Affine transformation matrix (always available)
     # This describes coefficients mapping pixel coordinates to CRS
@@ -1312,4 +1163,5 @@ def open_rasterio(
     # Make the file closeable
     result.set_close(manager.close)
     result.rio._manager = manager
+    result.rio._vrt_params = vrt_params
     return result
