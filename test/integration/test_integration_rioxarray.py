@@ -608,18 +608,9 @@ def test_clip_geojson(open_func, from_disk):
         ]
         # test data array
         clipped = xdi.rio.clip(geometries, from_disk=from_disk)
-        if from_disk and not isinstance(clipped, xarray.Dataset):
-            _assert_xarrays_equal(clipped[:, 1:, 1:], comp_subset)
-            if comp_subset.rio.encoded_nodata is not None:
-                assert numpy.isnan(clipped.values[:, 0, :]).all()
-                assert numpy.isnan(clipped.values[:, :, 0]).all()
-            else:
-                assert (clipped.values[:, 0, :] == comp_subset.rio.nodata).all()
-                assert (clipped.values[:, :, 0] == comp_subset.rio.nodata).all()
-        else:
-            if isinstance(clipped, xarray.Dataset):
-                clipped = clipped.band_data
-            _assert_xarrays_equal(clipped, comp_subset)
+        if isinstance(clipped, xarray.Dataset):
+            clipped = clipped.band_data
+        _assert_xarrays_equal(clipped, comp_subset)
 
         # test dataset
         if isinstance(xdi, xarray.DataArray):
@@ -811,7 +802,7 @@ def test_clip__from_disk__mask_and_scale(
         clipped = xds.rio.clip(geometries, drop=drop, from_disk=True)
         in_memory = xds.rio.clip(geometries, drop=drop)
 
-    expected = expected[:3] if drop else expected
+    expected = expected[:2] if drop else expected
     assert_array_equal(clipped.values, [[expected, expected]])
     assert clipped.dtype.kind == in_memory.dtype.kind
     assert_array_equal(clipped.rio.nodata, in_memory.rio.nodata)
@@ -850,6 +841,44 @@ def test_clip__from_disk__warped_vrt():
         clipped = xds.rio.clip(geometries, from_disk=True)
         assert_almost_equal(clipped.rio.bounds(), (left, bottom, right, top), decimal=4)
         assert clipped.rio.crs == xds.rio.crs
+
+
+def test_clip__invert_drop():
+    xda = (
+        xarray.DataArray(
+            numpy.arange(100, dtype="int16").reshape(10, 10),
+            dims=("y", "x"),
+            coords={"y": numpy.arange(9.5, 0, -1), "x": numpy.arange(0.5, 10)},
+        )
+        .rio.write_crs("EPSG:32615")
+        .rio.write_nodata(-1)
+    )
+
+    square = {
+        "type": "Polygon",
+        "coordinates": [[(4, 4), (6, 4), (6, 6), (4, 6), (4, 4)]],
+    }
+    clipped = xda.rio.clip([square], invert=True, drop=True)
+    assert clipped.shape == (10, 10)
+    assert (clipped != -1).sum() == 96
+
+
+def test_clip__nodata_in_bounds():
+    xda = (
+        xarray.DataArray(
+            numpy.arange(100, dtype="int16").reshape(10, 10),
+            dims=("y", "x"),
+            coords={"y": numpy.arange(9.5, 0, -1), "x": numpy.arange(0.5, 10)},
+        )
+        .rio.write_crs("EPSG:32615")
+        .rio.write_nodata(-1)
+    )
+    outside = {
+        "type": "Polygon",
+        "coordinates": [[(20, 20), (22, 20), (22, 22), (20, 22), (20, 20)]],
+    }
+    with pytest.raises(NoDataInBounds):
+        xda.rio.clip([outside])
 
 
 @pytest.fixture
