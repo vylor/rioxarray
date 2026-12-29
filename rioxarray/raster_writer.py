@@ -16,7 +16,7 @@ from rasterio.rpc import RPC
 from rasterio.windows import Window
 from xarray.conventions import encode_cf_variable
 
-from rioxarray._io import FILL_VALUE_NAMES, UNWANTED_RIO_ATTRS, _get_unsigned_dtype
+from rioxarray._io import FILL_VALUE_NAMES, UNWANTED_RIO_ATTRS
 from rioxarray.exceptions import RioXarrayError
 
 try:
@@ -50,6 +50,7 @@ def _write_tags(*, raster_handle, tags):
             "scale_factor",
             "add_offset",
             "offsets",
+            "_Unsigned",
             "grid_mapping",
         )
     )
@@ -196,20 +197,10 @@ def _to_raster_dtypes(xarray_dataarray: xarray.DataArray, **kwargs):
             "dtype", str(xarray_dataarray.dtype)
         ),
     )
-    # there is no equivalent for netCDF _Unsigned
-    # across output GDAL formats. It is safest to convert beforehand.
+    # There is no equivalent for netCDF _Unsigned
+    # across output GDAL formats. It is safest to leave decoded.
     # https://github.com/OSGeo/gdal/issues/6352#issuecomment-1245981837
-    if "_Unsigned" in xarray_dataarray.encoding:
-        unsigned_dtype = _get_unsigned_dtype(
-            unsigned=xarray_dataarray.encoding["_Unsigned"] == "true",
-            dtype=numpy_dtype,
-        )
-        if unsigned_dtype is not None:
-            numpy_dtype = unsigned_dtype
-            kwargs["dtype"] = unsigned_dtype
-            xarray_dataarray.encoding["rasterio_dtype"] = str(unsigned_dtype)
-            xarray_dataarray.encoding["dtype"] = str(unsigned_dtype)
-
+    xarray_dataarray.encoding.pop("_Unsigned", None)
     return xarray_dataarray, numpy_dtype, kwargs
 
 
@@ -307,13 +298,14 @@ class RasterioWriter:
         # Check RPC validity: RPCs should be either be a RPC object or a GDAL-compatible dict
         _to_raster_validate_rpcs(**kwargs)
 
+        dask_write_deferred = lock and is_dask_collection(xarray_dataarray.data)
         # RPCs and GCPs are propagated through **kwargs
         with rasterio.open(self.raster_path, "w", **kwargs) as rds:
             _write_metatata_to_raster(
                 raster_handle=rds, xarray_dataset=xarray_dataarray, tags=tags
             )
 
-            if not (lock and is_dask_collection(xarray_dataarray.data)):
+            if not dask_write_deferred:
                 # write data to raster immediately if not dask array
                 if windowed:
                     window_iter = rds.block_windows(1)
@@ -332,7 +324,7 @@ class RasterioWriter:
                     else:
                         rds.write(data, window=window)
 
-        if lock and is_dask_collection(xarray_dataarray.data):
+        if dask_write_deferred:
             return dask.array.store(
                 encode_cf_variable(xarray_dataarray.variable).data.astype(numpy_dtype),
                 self,
