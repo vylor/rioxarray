@@ -7,7 +7,9 @@ import pickle
 import shutil
 import sys
 import tempfile
+import threading
 import warnings
+from functools import partial
 from unittest.mock import patch
 
 import dask.array
@@ -16,6 +18,7 @@ import pytest
 import rasterio
 import xarray
 from affine import Affine
+from dask.delayed import Delayed
 from numpy.testing import assert_almost_equal, assert_array_equal
 from packaging import version
 from rasterio.control import GroundControlPoint
@@ -29,6 +32,9 @@ from xarray.testing import assert_allclose, assert_equal, assert_identical
 
 import rioxarray
 from rioxarray._io import build_subdataset_filter
+from rioxarray.exceptions import (
+    RioXarrayError,
+)
 from rioxarray.rioxarray import DEFAULT_GRID_MAP
 from test.conftest import (
     GDAL_GE_3_11,
@@ -38,6 +44,7 @@ from test.conftest import (
     TEST_INPUT_DATA_DIR,
     _assert_xarrays_equal,
     _ensure_dataset,
+    open_rasterio_engine,
 )
 from test.integration.test_integration_rioxarray import (
     _check_rio_gcps,
@@ -1820,3 +1827,386 @@ def test_reading_writing_rpcs(tmp_path):
         assert (
             dst.rpcs is not None
         ), "Existing RPCs in dst raster (through rpc attribute)"
+
+
+@pytest.mark.parametrize(
+    "open_method",
+    [
+        partial(xarray.open_dataarray, decode_coords="all"),
+        partial(rioxarray.open_rasterio, masked=True),
+        partial(rioxarray.open_rasterio, masked=True, chunks=True),
+        partial(
+            rioxarray.open_rasterio, masked=True, chunks=True, lock=threading.Lock()
+        ),
+        open_rasterio_engine,
+    ],
+)
+@pytest.mark.parametrize(
+    "windowed, recalc_transform",
+    [
+        (True, True),
+        (False, False),
+    ],
+)
+@pytest.mark.parametrize(
+    "write_lock, compute",
+    [
+        (None, False),
+        (threading.Lock(), False),
+        (threading.Lock(), True),
+    ],
+)
+def test_to_raster(
+    open_method, windowed, recalc_transform, write_lock, compute, tmpdir
+):
+    tmp_raster = tmpdir.join("modis_raster.tif")
+    test_tags = {"test": "1"}
+    with open_method(os.path.join(TEST_INPUT_DATA_DIR, "MODIS_ARRAY.nc")) as mda:
+        if isinstance(mda, xarray.Dataset):
+            mda = mda.__xarray_dataarray_variable__
+        delayed = mda.rio.to_raster(
+            str(tmp_raster),
+            windowed=windowed,
+            recalc_transform=recalc_transform,
+            tags=test_tags,
+            lock=write_lock,
+            compute=compute,
+        )
+        xds = mda.copy().squeeze()
+        xds_attrs = {
+            key: str(value)
+            for key, value in mda.attrs.items()
+            if key
+            not in (
+                "add_offset",
+                "crs",
+                "is_tiled",
+                "nodata",
+                "res",
+                "scale_factor",
+                "transform",
+                "grid_mapping",
+            )
+        }
+
+    if write_lock is None or not isinstance(xds.data, dask.array.Array) or compute:
+        assert delayed is None
+    else:
+        assert isinstance(delayed, (Delayed, dask.array.Array))
+        delayed.compute()
+
+    with rasterio.open(str(tmp_raster)) as rds:
+        assert rds.count == 1
+        assert rds.crs == xds.rio.crs
+        assert_array_equal(rds.transform, xds.rio.transform())
+        assert_array_equal(rds.nodata, xds.rio.encoded_nodata)
+        assert_array_equal(rds.read(1), xds.fillna(xds.rio.encoded_nodata).values)
+        assert rds.count == 1
+        assert rds.tags() == {"AREA_OR_POINT": "Area", **test_tags, **xds_attrs}
+        assert rds.dtypes == ("int16",)
+
+
+@pytest.mark.parametrize(
+    "open_method",
+    [
+        partial(xarray.open_dataset, decode_coords="all"),
+        partial(rioxarray.open_rasterio, masked=True),
+        partial(rioxarray.open_rasterio, masked=True, chunks=True),
+        partial(
+            rioxarray.open_rasterio, masked=True, chunks=True, lock=threading.Lock()
+        ),
+        open_rasterio_engine,
+    ],
+)
+@pytest.mark.parametrize("windowed", [True, False])
+@pytest.mark.parametrize(
+    "write_lock, compute",
+    [
+        (None, False),
+        (threading.Lock(), False),
+        (threading.Lock(), True),
+    ],
+)
+def test_to_raster_3d(open_method, windowed, write_lock, compute, tmpdir):
+    tmp_raster = tmpdir.join("planet_3d_raster.tif")
+    with open_method(os.path.join(TEST_INPUT_DATA_DIR, "PLANET_SCOPE_3D.nc")) as mda:
+        assert sorted(mda.coords) == ["spatial_ref", "time", "x", "y"]
+        xds = mda.green.fillna(mda.green.rio.encoded_nodata)
+        xds.rio._nodata = mda.green.rio.encoded_nodata
+        delayed = xds.rio.to_raster(
+            str(tmp_raster), windowed=windowed, lock=write_lock, compute=compute
+        )
+        xds_attrs = {
+            key: str(value)
+            for key, value in xds.attrs.items()
+            if key
+            not in ("add_offset", "nodata", "scale_factor", "transform", "grid_mapping")
+        }
+
+    if write_lock is None or not isinstance(xds.data, dask.array.Array) or compute:
+        assert delayed is None
+    else:
+        assert isinstance(delayed, (Delayed, dask.array.Array))
+        delayed.compute()
+
+    with rasterio.open(str(tmp_raster)) as rds:
+        assert rds.crs == xds.rio.crs
+        assert_array_equal(rds.transform, xds.rio.transform())
+        assert_array_equal(rds.nodata, xds.rio.nodata)
+        assert_array_equal(rds.read(), xds.values)
+        assert rds.tags() == {"AREA_OR_POINT": "Area", **xds_attrs}
+        assert rds.descriptions == ("green", "green")
+
+    # test roundtrip
+    with rioxarray.open_rasterio(str(tmp_raster)) as rds:
+        assert rds.attrs["long_name"] == "green"
+        assert numpy.isnan(rds.rio.nodata)
+
+
+def test_to_raster__custom_description(tmpdir):
+    tmp_raster = tmpdir.join("planet_3d_raster.tif")
+    with xarray.open_dataset(
+        os.path.join(TEST_INPUT_DATA_DIR, "PLANET_SCOPE_3D.nc")
+    ) as mda:
+        xds = mda.green.fillna(mda.green.rio.encoded_nodata)
+        xds.attrs["long_name"] = ("one", "two")
+        xds.rio.to_raster(str(tmp_raster))
+        xds_attrs = {
+            key: str(value)
+            for key, value in xds.attrs.items()
+            if key not in ("nodata", "long_name", "grid_mapping")
+        }
+
+    with rasterio.open(str(tmp_raster)) as rds:
+        assert rds.tags() == {"AREA_OR_POINT": "Area", **xds_attrs}
+        assert rds.descriptions == ("one", "two")
+
+    # test roundtrip
+    with rioxarray.open_rasterio(str(tmp_raster)) as rds:
+        assert rds.attrs["long_name"] == ("one", "two")
+        assert rds.rio.nodata == 0.0
+
+
+@pytest.mark.parametrize("chunks", [True, None])
+def test_to_raster__scale_factor_and_add_offset(chunks, tmpdir):
+    tmp_raster = tmpdir.join("air_temp_offset.tif")
+
+    with rioxarray.open_rasterio(
+        os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc"), chunks=chunks
+    ) as rds:
+        rds = _ensure_dataset(rds)
+        assert rds.air_temperature.scale_factor == 0.1
+        assert rds.air_temperature.add_offset == 220.0
+        rds.air_temperature.rio.to_raster(str(tmp_raster))
+
+    with rasterio.open(str(tmp_raster)) as rds:
+        assert rds.scales == (0.1,)
+        assert rds.offsets == (220.0,)
+
+    # test roundtrip
+    with rioxarray.open_rasterio(str(tmp_raster)) as rds:
+        assert rds.scale_factor == 0.1
+        assert rds.add_offset == 220.0
+        assert rds.rio.nodata == 32767.0
+
+
+@pytest.mark.parametrize("chunks", [True, None])
+def test_to_raster__offsets_and_scales(chunks, tmpdir):
+    tmp_raster = tmpdir.join("air_temp_offset.tif")
+
+    with rioxarray.open_rasterio(
+        os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc"),
+        chunks=chunks,
+    ) as rds:
+        rds = _ensure_dataset(rds)
+        attrs = dict(rds.air_temperature.attrs)
+        attrs["scales"] = [0.1]
+        attrs["offsets"] = [220.0]
+        attrs.pop("scale_factor")
+        attrs.pop("add_offset")
+        rds.air_temperature.attrs = attrs
+        assert rds.air_temperature.scales == [0.1]
+        assert rds.air_temperature.offsets == [220.0]
+        rds.air_temperature.rio.to_raster(str(tmp_raster))
+
+    with rasterio.open(str(tmp_raster)) as rds:
+        assert rds.scales == (0.1,)
+        assert rds.offsets == (220.0,)
+
+    # test roundtrip
+    with rioxarray.open_rasterio(str(tmp_raster)) as rds:
+        assert rds.scale_factor == 0.1
+        assert rds.add_offset == 220.0
+        assert rds.rio.nodata == 32767.0
+
+
+@pytest.mark.parametrize("mask_and_scale", [True, False])
+def test_to_raster__scales__offsets(mask_and_scale, tmpdir):
+    tmp_raster = tmpdir.join("air_temp_offset.tif")
+
+    with rioxarray.open_rasterio(
+        os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc"),
+        mask_and_scale=mask_and_scale,
+    ) as rds:
+        rds = _ensure_dataset(rds)
+        rds["air_temperature_2"] = rds.air_temperature.copy()
+        if mask_and_scale:
+            rds.air_temperature_2.encoding["scale_factor"] = 0.2
+            rds.air_temperature_2.encoding["add_offset"] = 110.0
+        else:
+            rds.air_temperature_2.attrs["scale_factor"] = 0.2
+            rds.air_temperature_2.attrs["add_offset"] = 110.0
+        rds.squeeze(dim="band", drop=True).rio.to_raster(str(tmp_raster))
+
+    with rasterio.open(str(tmp_raster)) as rds:
+        assert rds.scales == (0.1, 0.2)
+        assert rds.offsets == (220.0, 110.0)
+
+    # test roundtrip
+    with rioxarray.open_rasterio(str(tmp_raster), mask_and_scale=mask_and_scale) as rds:
+        if mask_and_scale:
+            assert rds.encoding["scales"] == (0.1, 0.2)
+            assert rds.encoding["offsets"] == (220.0, 110.0)
+        else:
+            assert rds.attrs["scales"] == (0.1, 0.2)
+            assert rds.attrs["offsets"] == (220.0, 110.0)
+
+
+def test_to_raster__custom_description__wrong(tmpdir):
+    tmp_raster = tmpdir.join("planet_3d_raster.tif")
+    with xarray.open_dataset(
+        os.path.join(TEST_INPUT_DATA_DIR, "PLANET_SCOPE_3D.nc")
+    ) as mda:
+        xds = mda.green.fillna(mda.green.rio.encoded_nodata)
+        xds.attrs["long_name"] = ("one", "two", "three")
+        with pytest.raises(RioXarrayError):
+            xds.rio.to_raster(str(tmp_raster))
+
+
+@pytest.mark.xfail(reason="Precision issues with windowed writing on python 3.6")
+@pytest.mark.parametrize("windowed", [True, False])
+def test_to_raster__preserve_profile__none_nodata(windowed, tmpdir):
+    tmp_raster = tmpdir.join("output_profile.tif")
+    input_raster = tmpdir.join("input_profile.tif")
+
+    transform = Affine.from_gdal(0, 512, 0, 0, 0, 512)
+    with rasterio.open(
+        str(input_raster),
+        "w",
+        driver="GTiff",
+        height=512,
+        width=512,
+        count=1,
+        crs="epsg:4326",
+        transform=transform,
+        dtype=rasterio.float32,
+        tiled=True,
+        tilexsize=256,
+        tileysize=256,
+    ) as rds:
+        rds.write(numpy.empty((1, 512, 512), dtype=numpy.float32))
+
+    with rioxarray.open_rasterio(str(input_raster)) as mda:
+        mda.rio.to_raster(str(tmp_raster), windowed=windowed)
+
+    with rasterio.open(str(tmp_raster)) as rds, rasterio.open(str(input_raster)) as rdc:
+        assert rds.count == rdc.count
+        assert rds.crs == rdc.crs
+        assert_array_equal(tuple(rds.transform), tuple(rdc.transform))
+        assert_array_equal(rds.nodata, rdc.nodata)
+        assert_almost_equal(rds.read(), rdc.read())
+        assert rds.profile == rdc.profile
+        assert rds.nodata is None
+
+
+def test_to_raster__dataset(tmpdir):
+    tmp_raster = tmpdir.join("planet_3d_raster.tif")
+    with xarray.open_dataset(
+        os.path.join(TEST_INPUT_DATA_DIR, "PLANET_SCOPE_3D.nc")
+    ) as mda:
+        mda.isel(time=0).rio.to_raster(str(tmp_raster))
+
+    with rioxarray.open_rasterio(str(tmp_raster)) as rdscompare:
+        assert rdscompare.scale_factor == 1.0
+        assert rdscompare.add_offset == 0.0
+        assert rdscompare.long_name == ("blue", "green")
+        assert rdscompare.rio.crs == mda.rio.crs
+        assert numpy.isnan(rdscompare.rio.nodata)
+
+
+@pytest.mark.parametrize("mask_and_scale", [True, False])
+@pytest.mark.parametrize("chunks", [True, None])
+def test_to_raster__dataset__mask_and_scale(chunks, mask_and_scale, tmpdir):
+    output_raster = tmpdir.join("tmmx_20190121.tif")
+    with rioxarray.open_rasterio(
+        os.path.join(TEST_INPUT_DATA_DIR, "tmmx_20190121.nc"),
+        chunks=chunks,
+        mask_and_scale=mask_and_scale,
+    ) as rds:
+        rds = _ensure_dataset(rds)
+        rds.isel(band=0).rio.to_raster(str(output_raster))
+
+        with rioxarray.open_rasterio(str(output_raster)) as rdscompare:
+            assert rdscompare.scale_factor == 0.1
+            assert rdscompare.add_offset == 220.0
+            assert rdscompare.long_name == "tmmx"
+            assert rdscompare.rio.crs == rds.rio.crs
+            if mask_and_scale:
+                assert rdscompare.rio.nodata == rds.air_temperature.rio.encoded_nodata
+            else:
+                assert rdscompare.rio.nodata == rds.air_temperature.rio.nodata
+
+
+def test_to_raster__dataset__different_crs(tmpdir):
+    tmp_raster = tmpdir.join("planet_3d_raster.tif")
+    with xarray.open_dataset(
+        os.path.join(TEST_INPUT_DATA_DIR, "PLANET_SCOPE_3D.nc")
+    ) as mda:
+        rds = mda.isel(time=0)
+        attrs = rds.green.attrs
+        attrs["crs"] = "EPSG:4326"
+        attrs.pop("grid_mapping")
+        rds.green.attrs = attrs
+        attrs = rds.blue.attrs
+        attrs["crs"] = "EPSG:32722"
+        attrs.pop("grid_mapping")
+        rds.blue.attrs = attrs
+        rds = rds.drop_vars("spatial_ref")
+        with pytest.raises(
+            RioXarrayError, match="CRS in DataArrays differ in the Dataset"
+        ):
+            rds.rio.to_raster(str(tmp_raster))
+
+
+def test_to_raster__dataset__different_nodata(tmpdir):
+    tmp_raster = tmpdir.join("planet_3d_raster.tif")
+    with xarray.open_dataset(
+        os.path.join(TEST_INPUT_DATA_DIR, "PLANET_SCOPE_3D.nc"), mask_and_scale=False
+    ) as mda:
+        rds = mda.isel(time=0)
+        rds.green.rio.write_nodata(1234, inplace=True)
+        rds.blue.rio.write_nodata(2345, inplace=True)
+        with pytest.raises(
+            RioXarrayError,
+            match="All nodata values must be the same when exporting to raster.",
+        ):
+            rds.rio.to_raster(str(tmp_raster))
+
+
+@pytest.mark.parametrize("windowed", [True, False])
+def test_to_raster__different_dtype(tmp_path, windowed):
+    test_da = xarray.DataArray(
+        numpy.zeros((5, 5)),
+        dims=("y", "x"),
+        coords={"y": numpy.arange(1, 6), "x": numpy.arange(2, 7)},
+    )
+    test_da.values[1, 1] = -1.1
+    test_nd = test_da.rio.write_nodata(-1.1)
+    test_nd.rio.write_transform(
+        Affine.from_gdal(425047, 3.0, 0.0, 4615780, 0.0, -3.0), inplace=True
+    )
+    test_nd.rio.write_crs("EPSG:4326", inplace=True)
+    tmpfile = tmp_path / "dtype.tif"
+
+    with pytest.raises(OverflowError, match="Unable to convert nodata value"):
+        test_nd.rio.to_raster(tmpfile, dtype=numpy.uint8, windowed=windowed)

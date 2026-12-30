@@ -1,6 +1,7 @@
 import os
 from functools import partial
 
+import numpy
 import pytest
 import rasterio
 import xarray
@@ -122,3 +123,56 @@ def _ensure_dataset(rds):
     if GDAL_GE_364 and isinstance(rds, xarray.DataArray):
         rds = rds.to_dataset()
     return rds
+
+
+@pytest.fixture(
+    params=[
+        partial(xarray.open_dataset, decode_coords="all"),
+        partial(xarray.open_dataarray, decode_coords="all"),
+        rioxarray.open_rasterio,
+        partial(rioxarray.open_rasterio, parse_coordinates=False),
+        open_rasterio_engine,
+    ]
+)
+def modis_clip(request, tmpdir):
+    return dict(
+        input=os.path.join(TEST_INPUT_DATA_DIR, "MODIS_ARRAY.nc"),
+        compare=os.path.join(TEST_COMPARE_DATA_DIR, "MODIS_ARRAY_CLIP.nc"),
+        compare_expand=os.path.join(
+            TEST_COMPARE_DATA_DIR, "MODIS_ARRAY_CLIP_EXPAND.nc"
+        ),
+        open=request.param,
+        output=str(tmpdir.join("MODIS_CLIP_DUMP.nc")),
+    )
+
+
+@pytest.fixture
+def dummy_dataset_non_geospatial():
+    ds = xarray.Dataset(
+        {
+            "stuff": xarray.DataArray(
+                data=numpy.zeros((6, 6, 6), dtype=float),
+                dims=["time", "y", "x"],
+                coords={
+                    "time": numpy.arange(6),
+                    "y": numpy.linspace(4615514.54054639, 4615295.54054639, num=6),
+                    "x": numpy.linspace(425493.18381405, 425532.18381405, num=6),
+                },
+                attrs={
+                    "_FillValue": -1,
+                },
+            ),
+            "non_geo_stuff": xarray.DataArray(
+                data=numpy.zeros((6, 6), dtype=float),
+                dims=["time", "bb"],
+                coords={
+                    "time": numpy.arange(6),
+                    "bb": numpy.arange(6),
+                },
+            ),
+            "meta": ("time", numpy.random.random(6)),
+        }
+    )
+    ds.rio.set_spatial_dims(x_dim="x", y_dim="y", inplace=True)
+    ds.rio.write_crs("EPSG:26915", inplace=True)
+    return ds
