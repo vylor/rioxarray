@@ -9,6 +9,7 @@ Latest
 - BUG:clip: Enable WarpedVRT when from_disk=True (#999)
 - BUG: Let GDAL handle _Unsigned logic (#1002)
 - BUG: Use different dask keys when a file is opened with different options in ``open_rasterio`` (#1001)
+- BUG: Remove tuple support for dask chunks (#1007)
 
 0.25.3
 ------
