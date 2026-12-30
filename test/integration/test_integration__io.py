@@ -22,6 +22,7 @@ from rasterio.control import GroundControlPoint
 from rasterio.crs import CRS
 from rasterio.errors import NotGeoreferencedWarning
 from rasterio.transform import from_origin
+from rasterio.vrt import WarpedVRT
 from rasterio.warp import calculate_default_transform
 from xarray import DataArray
 from xarray.testing import assert_allclose, assert_equal, assert_identical
@@ -821,6 +822,56 @@ def test_chunks_with_mask_and_scale():
             ac = actual.mean().compute()
             ex = expected.mean()
             assert_allclose(ac, ex)
+
+
+@pytest.mark.parametrize(
+    "open_kwargs", [{"masked": True}, {"mask_and_scale": True}, {"overview_level": 0}]
+)
+def test_chunks__same_file_different_options(open_kwargs, tmp_path):
+    test_raster = tmp_path / "test.tif"
+    with rasterio.open(
+        test_raster,
+        "w",
+        driver="GTiff",
+        height=8,
+        width=8,
+        count=1,
+        dtype="int16",
+        nodata=0,
+        transform=from_origin(0, 8, 1, 1),
+    ) as rds:
+        rds.write(numpy.arange(64, dtype="int16").reshape(1, 8, 8))
+        rds.scales = (0.5,)
+        rds.build_overviews([2])
+
+    with (
+        rioxarray.open_rasterio(test_raster, chunks=(1, 4, 4)) as raw,
+        rioxarray.open_rasterio(test_raster, chunks=(1, 4, 4), **open_kwargs) as other,
+        rioxarray.open_rasterio(test_raster) as expected_raw,
+        rioxarray.open_rasterio(test_raster, **open_kwargs) as expected_other,
+    ):
+        # compute in the same graph
+        actual_raw, actual_other = dask.compute(raw, other)
+        assert_array_equal(actual_raw, expected_raw)
+        assert_array_equal(actual_other, expected_other)
+
+
+def test_chunks__same_file_different_vrt():
+    transform = from_origin(0, 8, 1, 1)
+    with (
+        create_tmp_geotiff(8, 8, 1, transform_args=[0, 8, 1, 1]) as (tmp_file, _),
+        rasterio.open(tmp_file) as src,
+        WarpedVRT(src, transform=transform, width=4, height=4) as vrt1,
+        WarpedVRT(
+            src, transform=transform @ Affine.translation(4, 4), width=4, height=4
+        ) as vrt2,
+    ):
+        array1 = rioxarray.open_rasterio(vrt1, chunks=(1, 4, 4))
+        array2 = rioxarray.open_rasterio(vrt2, chunks=(1, 4, 4))
+        # compute in the same graph
+        actual1, actual2 = dask.compute(array1, array2)
+        assert_array_equal(actual1, vrt1.read())
+        assert_array_equal(actual2, vrt2.read())
 
 
 def test_pickle_rasterio():
