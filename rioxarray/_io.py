@@ -16,7 +16,7 @@ import warnings
 from collections import defaultdict
 from collections.abc import Hashable, Iterable
 from functools import partial
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 
 import numpy
 import rasterio
@@ -661,7 +661,7 @@ def _load_subdatasets(
     group: Optional[Union[str, list[str], tuple[str, ...]]],
     variable: Optional[Union[str, list[str], tuple[str, ...]]],
     parse_coordinates: bool,
-    chunks: Optional[Union[int, tuple, dict]],
+    chunks: Optional[Union[bool, Literal["auto"], dict]],
     cache: Optional[bool],
     lock: Any,
     masked: bool,
@@ -705,7 +705,7 @@ def _load_bands_as_variables(
     riods: RasterioReader,
     *,
     parse_coordinates: bool,
-    chunks: Optional[Union[int, tuple, dict]],
+    chunks: Optional[Union[bool, Literal["auto"], dict]],
     cache: Optional[bool],
     lock: Any,
     masked: bool,
@@ -754,7 +754,7 @@ def _prepare_dask(
     result: DataArray,
     riods: RasterioReader,
     filename: Union[str, os.PathLike],
-    chunks: Union[int, tuple, dict],
+    chunks: Union[bool, Literal["auto"], dict],
     read_options: dict[str, Any],
 ) -> DataArray:
     """
@@ -842,7 +842,7 @@ def open_rasterio(
     ],
     *,
     parse_coordinates: Optional[bool] = None,
-    chunks: Optional[Union[int, tuple, dict]] = None,
+    chunks: Optional[Union[bool, Literal["auto"], dict]] = None,
     cache: Optional[bool] = None,
     lock: Optional[Any] = None,
     masked: bool = False,
@@ -874,9 +874,9 @@ def open_rasterio(
         parse the coordinates only if they are rectilinear (1D).
         It can be useful to set ``parse_coordinates=False``
         if your files are very large or if you don't need the coordinates.
-    chunks: int, tuple or dict, optional
-        Chunk sizes along each dimension, e.g., ``5``, ``(5, 5)`` or
-        ``{'x': 5, 'y': 5}``. If chunks is provided, it used to load the new
+    chunks: bool, Literal["auto"], or dict, optional
+        Chunk sizes along each dimension, e.g., ``{'x': 5, 'y': 5}``.
+        If chunks is provided, it used to load the new
         DataArray into a dask array. Chunks can also be set to
         ``True`` or ``"auto"`` to choose sensible chunk sizes according to
         ``dask.config.get("array.chunk-size")``.

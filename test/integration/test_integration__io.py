@@ -784,7 +784,9 @@ def test_chunks():
         8, 10, 3, transform_args=[1, 2, 0.5, 2.0], crs="EPSG:4326"
     ) as (tmp_file, expected):
         # Chunk at open time
-        with rioxarray.open_rasterio(tmp_file, chunks=(1, 2, 2)) as actual:
+        with rioxarray.open_rasterio(
+            tmp_file, chunks={"band": 1, "y": 2, "x": 2}
+        ) as actual:
             assert isinstance(actual.data, dask.array.Array)
             assert "open_rasterio" in actual.data.name
 
@@ -813,7 +815,7 @@ def test_chunks_with_mask_and_scale():
     ) as (tmp_file, expected):
         # Chunk at open time
         with rioxarray.open_rasterio(
-            tmp_file, mask_and_scale=True, chunks=(1, 2, 2)
+            tmp_file, mask_and_scale=True, chunks={"band": 1, "y": 2, "x": 2}
         ) as actual:
             assert isinstance(actual.data, dask.array.Array)
             assert "open_rasterio" in actual.data.name
@@ -845,8 +847,10 @@ def test_chunks__same_file_different_options(open_kwargs, tmp_path):
         rds.build_overviews([2])
 
     with (
-        rioxarray.open_rasterio(test_raster, chunks=(1, 4, 4)) as raw,
-        rioxarray.open_rasterio(test_raster, chunks=(1, 4, 4), **open_kwargs) as other,
+        rioxarray.open_rasterio(test_raster, chunks={"band": 1, "y": 4, "x": 4}) as raw,
+        rioxarray.open_rasterio(
+            test_raster, chunks={"band": 1, "y": 4, "x": 4}, **open_kwargs
+        ) as other,
         rioxarray.open_rasterio(test_raster) as expected_raw,
         rioxarray.open_rasterio(test_raster, **open_kwargs) as expected_other,
     ):
@@ -866,8 +870,8 @@ def test_chunks__same_file_different_vrt():
             src, transform=transform @ Affine.translation(4, 4), width=4, height=4
         ) as vrt2,
     ):
-        array1 = rioxarray.open_rasterio(vrt1, chunks=(1, 4, 4))
-        array2 = rioxarray.open_rasterio(vrt2, chunks=(1, 4, 4))
+        array1 = rioxarray.open_rasterio(vrt1, chunks={"band": 1, "y": 4, "x": 4})
+        array2 = rioxarray.open_rasterio(vrt2, chunks={"band": 1, "y": 4, "x": 4})
         # compute in the same graph
         actual1, actual2 = dask.compute(array1, array2)
         assert_array_equal(actual1, vrt1.read())
@@ -945,7 +949,9 @@ def test_no_mftime():
         8, 10, 3, transform_args=[1, 2, 0.5, 2.0], crs="EPSG:4326"
     ) as (tmp_file, expected):
         with patch("os.path.getmtime", side_effect=OSError):
-            with rioxarray.open_rasterio(tmp_file, chunks=(1, 2, 2)) as actual:
+            with rioxarray.open_rasterio(
+                tmp_file, chunks={"band": 1, "y": 2, "x": 2}
+            ) as actual:
                 assert isinstance(actual.data, dask.array.Array)
                 assert_allclose(actual, expected)
 
@@ -964,7 +970,7 @@ def test_http_url():
     with rioxarray.open_rasterio(url) as actual:
         assert actual.shape == (1, 500, 500)
     # make sure chunking works
-    with rioxarray.open_rasterio(url, chunks=(1, 256, 256)) as actual:
+    with rioxarray.open_rasterio(url, chunks={"band": 1, "y": 256, "x": 256}) as actual:
         assert isinstance(actual.data, dask.array.Array)
 
 
