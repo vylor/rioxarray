@@ -41,18 +41,18 @@ def _get_main_info() -> dict[str, str]:
     try:
         proj_data = os.pathsep.join(rasterio._env.get_proj_data_search_paths())
     except AttributeError:
-        proj_data = None
+        proj_data = "<not found>"
     try:
         gdal_data = rasterio._env.get_gdal_data()
     except AttributeError:
-        gdal_data = None
+        gdal_data = "<not found>"
 
     blob = [
         ("rasterio", importlib.metadata.version("rasterio")),
         ("xarray", importlib.metadata.version("xarray")),
         ("GDAL", rasterio.__gdal_version__),
-        ("GEOS", getattr(rasterio, "__geos_version__", None)),
-        ("PROJ", getattr(rasterio, "__proj_version__", None)),
+        ("GEOS", rasterio.__geos_version__),
+        ("PROJ", rasterio.__proj_version__),
         ("PROJ DATA", proj_data),
         ("GDAL DATA", gdal_data),
     ]
