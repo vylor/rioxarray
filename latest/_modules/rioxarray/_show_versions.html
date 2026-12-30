@@ -120,18 +120,18 @@
     <span class="k">try</span><span class="p">:</span>
         <span class="n">proj_data</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">pathsep</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">rasterio</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">get_proj_data_search_paths</span><span class="p">())</span>
     <span class="k">except</span> <span class="ne">AttributeError</span><span class="p">:</span>
-        <span class="n">proj_data</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">proj_data</span> <span class="o">=</span> <span class="s2">"&lt;not found&gt;"</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="n">gdal_data</span> <span class="o">=</span> <span class="n">rasterio</span><span class="o">.</span><span class="n">_env</span><span class="o">.</span><span class="n">get_gdal_data</span><span class="p">()</span>
     <span class="k">except</span> <span class="ne">AttributeError</span><span class="p">:</span>
-        <span class="n">gdal_data</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">gdal_data</span> <span class="o">=</span> <span class="s2">"&lt;not found&gt;"</span>
 
     <span class="n">blob</span> <span class="o">=</span> <span class="p">[</span>
         <span class="p">(</span><span class="s2">"rasterio"</span><span class="p">,</span> <span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s2">"rasterio"</span><span class="p">)),</span>
         <span class="p">(</span><span class="s2">"xarray"</span><span class="p">,</span> <span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s2">"xarray"</span><span class="p">)),</span>
         <span class="p">(</span><span class="s2">"GDAL"</span><span class="p">,</span> <span class="n">rasterio</span><span class="o">.</span><span class="n">__gdal_version__</span><span class="p">),</span>
-        <span class="p">(</span><span class="s2">"GEOS"</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">rasterio</span><span class="p">,</span> <span class="s2">"__geos_version__"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)),</span>
-        <span class="p">(</span><span class="s2">"PROJ"</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">rasterio</span><span class="p">,</span> <span class="s2">"__proj_version__"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)),</span>
+        <span class="p">(</span><span class="s2">"GEOS"</span><span class="p">,</span> <span class="n">rasterio</span><span class="o">.</span><span class="n">__geos_version__</span><span class="p">),</span>
+        <span class="p">(</span><span class="s2">"PROJ"</span><span class="p">,</span> <span class="n">rasterio</span><span class="o">.</span><span class="n">__proj_version__</span><span class="p">),</span>
         <span class="p">(</span><span class="s2">"PROJ DATA"</span><span class="p">,</span> <span class="n">proj_data</span><span class="p">),</span>
         <span class="p">(</span><span class="s2">"GDAL DATA"</span><span class="p">,</span> <span class="n">gdal_data</span><span class="p">),</span>
     <span class="p">]</span>
