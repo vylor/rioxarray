@@ -3582,3 +3582,39 @@ def test_to_rasterio_dataset_rpcs():
         ), "Error in dtype vs rasterio"
         assert rio_ds.transform == riox_ds.transform, "Error in transform vs rasterio"
         assert rio_ds.profile == riox_ds.profile, "Error in driver vs rasterio"
+
+
+@pytest.mark.parametrize(
+    ("transform", "expected_bounds", "expected_resolution"),
+    [
+        # Sheared grid: bounds come from the four footprint corners.
+        (Affine(10, 6, 0, 0, -10, 0), (0, -100, 160, 0), None),
+        # Rounding noise in the off-diagonal term is not a rotation.
+        (
+            Affine(10, 1e-13, 500000, 0, -10, 4000000),
+            (500000, 3999900, 500100, 4000000),
+            (10, -10),
+        ),
+    ],
+)
+def test_bounds__shear_and_rounding_noise(
+    tmp_path, transform, expected_bounds, expected_resolution
+):
+    path = tmp_path / "grid.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=10,
+        height=10,
+        count=1,
+        dtype="uint8",
+        transform=transform,
+    ) as dataset:
+        dataset.write(numpy.zeros((10, 10), dtype="uint8"), 1)
+
+    with rioxarray.open_rasterio(path) as grid:
+        assert grid.rio.bounds() == pytest.approx(expected_bounds)
+        if expected_resolution is not None:
+            assert "x" in grid.coords
+            assert grid.rio.resolution() == expected_resolution

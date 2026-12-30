@@ -20,6 +20,7 @@ from pyproj.database import query_utm_crs_info
 from rasterio.control import GroundControlPoint
 from rasterio.crs import CRS
 from rasterio.rpc import RPC
+from rasterio.transform import array_bounds
 
 from rioxarray._convention._core import (
     _get_convention,
@@ -864,6 +865,11 @@ class XRasterBase:
         left, bottom, right, top: float
             Outermost coordinates of the `xarray.DataArray` | `xarray.Dataset`.
         """
+        transform = self._cached_transform()
+        if transform is not None and _affine_has_rotation(transform):
+            # Resolution drops the sign for rotated/sheared grids, so
+            # derive the bounds from the four corners of the footprint.
+            return array_bounds(self.height, self.width, transform)
         minx, miny, maxx, maxy = self._unordered_bounds(recalc=recalc)
         resolution_x, resolution_y = self.resolution(recalc=recalc)
         return _order_bounds(

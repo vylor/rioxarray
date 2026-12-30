@@ -60,7 +60,10 @@ def _affine_has_rotation(affine: Affine) -> bool:
     -------
     bool
     """
-    return affine.b != 0 or affine.d != 0
+    # Rounding noise in the off-diagonal terms is not a rotation.
+    return abs(affine.b) > 1e-9 * math.hypot(affine.b, affine.e) or abs(
+        affine.d
+    ) > 1e-9 * math.hypot(affine.a, affine.d)
 
 
 def _resolution(affine: Affine) -> tuple[float, float]:
