@@ -68,7 +68,7 @@ class RasterioDatasetDuck:
             )
 
         nodata = self.nodatavals[0]
-        mask = False
+        mask: bool | DataArray | numpy.ndarray = False
         fill_value = None
         if nodata is not None and numpy.isnan(nodata):
             mask = numpy.isnan(data_window)
@@ -80,7 +80,7 @@ class RasterioDatasetDuck:
         # the expected shape. This can be the case
         # when the xarray dataset was squeezed to 2D beforehand
         if len(out_shape) == 3 and len(data_window.shape) == 2:
-            data_window = data_window.values.reshape((1, out_height, out_width))
+            data_window = data_window.expand_dims()
 
         return numpy.ma.array(
             data_window, mask=mask, fill_value=fill_value, dtype=self.dtypes[0]
@@ -180,7 +180,7 @@ def merge_arrays(
             and "x" in coords
             and coords["x"].ndim == 1
         ):
-            coords[representative_array.rio.x_dim] = IndexVariable(
+            coords[representative_array.rio.x_dim] = IndexVariable(  # type: ignore[call-overload]
                 representative_array.rio.x_dim, coords.pop("x")
             )
         if (
@@ -188,7 +188,7 @@ def merge_arrays(
             and "y" in coords
             and coords["y"].ndim == 1
         ):
-            coords[representative_array.rio.y_dim] = IndexVariable(
+            coords[representative_array.rio.y_dim] = IndexVariable(  # type: ignore[call-overload]
                 representative_array.rio.y_dim, coords.pop("y")
             )
     else:

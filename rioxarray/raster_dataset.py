@@ -9,6 +9,7 @@ from typing import Any, Literal, Optional, Union
 from uuid import uuid4
 
 import numpy
+import pandas
 import rasterio.crs
 import xarray
 from affine import Affine
@@ -21,7 +22,7 @@ from rioxarray.rioxarray import XRasterBase, _get_spatial_dims
 
 
 @xarray.register_dataset_accessor("rio")
-class RasterDataset(XRasterBase):
+class RasterDataset(XRasterBase[xarray.Dataset]):
     """This is the GIS extension for :class:`xarray.Dataset`"""
 
     @property
@@ -562,7 +563,7 @@ class RasterDataset(XRasterBase):
         nodata = nodatavals[0]
         if (
             all(nodataval == nodata for nodataval in nodatavals)
-            or numpy.isnan(nodatavals).all()
+            or pandas.isna(nodatavals).all()
         ):
             data_array = data_array.rio.write_nodata(
                 nodata, inplace=True, encoded=use_encoded_nodatavals

@@ -13,8 +13,8 @@ import rasterio.crs
 import xarray
 from affine import Affine
 
-from rioxarray._convention._base import XDataT
 from rioxarray._options import EXPORT_GRID_MAPPING, get_option
+from rioxarray._types import XDataT
 from rioxarray.crs import crs_from_user_input
 
 

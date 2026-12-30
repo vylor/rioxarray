@@ -8,10 +8,11 @@ import rasterio.crs
 import xarray
 from affine import Affine
 
-from rioxarray._convention._base import ConventionProtocol, XDataT
+from rioxarray._convention._base import ConventionProtocol
 from rioxarray._convention.cf import CFConvention
 from rioxarray._convention.zarr import ZarrConvention
 from rioxarray._options import CONVENTION, get_option
+from rioxarray._types import XDataT
 from rioxarray.crs import crs_from_user_input
 from rioxarray.enum import Convention
 

@@ -2,13 +2,13 @@
 and provides helpers for selecting conventions.
 """
 
-from typing import Optional, Protocol, TypeVar, Union
+from typing import Optional, Protocol, Union
 
 import rasterio.crs
 import xarray
 from affine import Affine
 
-XDataT = TypeVar("XDataT", xarray.Dataset, xarray.DataArray)
+from rioxarray._types import XDataT
 
 
 class ConventionProtocol(Protocol):
@@ -36,21 +36,21 @@ class ConventionProtocol(Protocol):
     @classmethod
     def write_crs(
         cls,
-        obj: Union[xarray.Dataset, xarray.DataArray],
+        obj: XDataT,
         *,
         crs: rasterio.crs.CRS,
         **kwargs,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """Write CRS to the object using this convention."""
 
     @classmethod
     def write_transform(
         cls,
-        obj: Union[xarray.Dataset, xarray.DataArray],
+        obj: XDataT,
         *,
         transform: Affine,
         **kwargs,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """Write transform to the object using this convention."""
 
     @classmethod
