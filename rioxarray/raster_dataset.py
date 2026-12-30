@@ -533,28 +533,26 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         band_tags = []
         long_name = []
         for data_var in data_array[variable_dim].values:
-            try:
-                encoded_scales.append(self._obj[data_var].encoding["scale_factor"])
-            except KeyError:
-                attr_scales.append(self._obj[data_var].attrs.get("scale_factor", 1.0))
-            try:
-                encoded_offsets.append(self._obj[data_var].encoding["add_offset"])
-            except KeyError:
-                attr_offsets.append(self._obj[data_var].attrs.get("add_offset", 0.0))
-            long_name.append(self._obj[data_var].attrs.get("long_name", data_var))
+            encoding = self._obj[data_var].encoding
+            attrs = self._obj[data_var].attrs
+            encoded_scales.append(encoding.get("scale_factor", 1.0))
+            attr_scales.append(attrs.get("scale_factor", 1.0))
+            encoded_offsets.append(encoding.get("add_offset", 0.0))
+            attr_offsets.append(attrs.get("add_offset", 0.0))
+            long_name.append(attrs.get("long_name", data_var))
             if self._obj[data_var].rio.encoded_nodata is not None:
                 encoded_nodatavals.append(self._obj[data_var].rio.encoded_nodata)
             else:
                 attr_nodatavals.append(self._obj[data_var].rio.nodata)
-            band_tags.append(self._obj[data_var].attrs.copy())
-        if encoded_scales:
-            data_array.encoding["scales"] = encoded_scales
-        else:
-            data_array.attrs["scales"] = attr_scales
-        if encoded_offsets:
+            band_tags.append(attrs.copy())
+        if any(encoded_offsets):
             data_array.encoding["offsets"] = encoded_offsets
-        else:
+        elif any(attr_offsets):
             data_array.attrs["offsets"] = attr_offsets
+        if any(scale != 1.0 for scale in encoded_scales):
+            data_array.encoding["scales"] = encoded_scales
+        elif any(scale != 1.0 for scale in attr_scales):
+            data_array.attrs["scales"] = attr_scales
         data_array.attrs["band_tags"] = band_tags
         data_array.attrs["long_name"] = long_name
 

@@ -14,6 +14,7 @@ import rasterio
 import xarray
 from rasterio.rpc import RPC
 from rasterio.windows import Window
+from xarray.coding import variables
 from xarray.conventions import encode_cf_variable
 
 from rioxarray._io_utils import FILL_VALUE_NAMES, UNWANTED_RIO_ATTRS
@@ -213,6 +214,32 @@ def _to_raster_validate_rpcs(**kwargs):
         ), "RPCs must be of type 'rasterio.rpc.RPC' or dict."
 
 
+def _encode_variable(variable: xarray.Variable) -> xarray.Variable:
+    """
+    Encode the variable including the scales and offsets of the bands.
+    The CF conventions only have a single scale_factor and add_offset.
+    """
+    if "scales" in variable.encoding or "offsets" in variable.encoding:
+        scales = variables.pop_to(variable.encoding, variable.attrs, "scales")
+        scale_factor = variables.pop_to(
+            variable.encoding, variable.attrs, "scale_factor"
+        )
+        if scales is None:
+            # scale_factor is None if missing
+            scales = [scale_factor] * variable.data.shape[0]
+        offsets = variables.pop_to(variable.encoding, variable.attrs, "offsets")
+        add_offset = variables.pop_to(variable.encoding, variable.attrs, "add_offset")
+        if offsets is None:
+            # add_offset is None if missing
+            offsets = [add_offset] * variable.data.shape[0]
+        for iii, (scale, offset) in enumerate(zip(scales, offsets)):
+            if offset not in (None, 0):
+                variable.data[iii] = variable.data[iii] - offset
+            if scale not in (None, 1):
+                variable.data[iii] = variable.data[iii] / scale
+    return encode_cf_variable(variable)
+
+
 class RasterioWriter:
     """
 
@@ -286,6 +313,7 @@ class RasterioWriter:
         xarray_dataarray, numpy_dtype, kwargs = _to_raster_dtypes(
             xarray_dataarray, **kwargs
         )
+        xarray_dataarray.encoding.setdefault("dtype", numpy_dtype)
 
         if kwargs["nodata"] is not None:
             # Ensure dtype of output data matches the expected dtype.
@@ -316,17 +344,14 @@ class RasterioWriter:
                         out_data = xarray_dataarray.rio.isel_window(window)
                     else:
                         out_data = xarray_dataarray
-                    data = encode_cf_variable(out_data.variable).values.astype(
-                        numpy_dtype
+                    data = _encode_variable(out_data.variable).data
+                    rds.write(
+                        data, indexes=(1 if data.ndim == 2 else None), window=window
                     )
-                    if data.ndim == 2:
-                        rds.write(data, 1, window=window)
-                    else:
-                        rds.write(data, window=window)
 
         if dask_write_deferred:
             return dask.array.store(
-                encode_cf_variable(xarray_dataarray.variable).data.astype(numpy_dtype),
+                _encode_variable(xarray_dataarray.variable).data,
                 self,
                 lock=lock,
                 compute=compute,
