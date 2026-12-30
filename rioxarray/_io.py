@@ -170,7 +170,6 @@ class RasterioArrayWrapper(BackendArray):
         *,
         manager,
         lock,
-        name,
         vrt_params=None,
         masked=False,
         mask_and_scale=False,
@@ -1079,7 +1078,6 @@ def open_rasterio(
         RasterioArrayWrapper(
             manager=manager,
             lock=lock,
-            name=da_name,
             vrt_params=vrt_params,
             masked=masked,
             mask_and_scale=mask_and_scale,
