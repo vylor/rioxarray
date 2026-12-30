@@ -14,8 +14,8 @@ import xarray
 from affine import Affine
 from rasterio.enums import WktVersion
 
-from rioxarray._convention._base import XDataT
 from rioxarray._spatial_utils import _has_spatial_dims
+from rioxarray._types import XDataT
 from rioxarray.crs import crs_from_user_input
 
 # Convention identifiers

@@ -194,7 +194,7 @@ def _get_data_var_message(obj: Union[xarray.DataArray, xarray.Dataset]) -> str:
 
 def _get_spatial_dims(
     obj: Union[xarray.Dataset, xarray.DataArray], *, var: Union[Any, Hashable]
-) -> tuple[str, str]:
+) -> tuple[Hashable, Hashable]:
     """
     Retrieve the spatial dimensions of the dataset
     """
@@ -392,7 +392,7 @@ def _make_dst_affine(
     **kwargs,
 ):
     """Determine the affine of the new projected `xarray.DataArray`"""
-    src_bounds = ()
+    src_bounds: tuple[float, float, float, float] | tuple[()] = ()
     if (
         "gcps" not in kwargs
         and "rpcs" not in kwargs
@@ -470,7 +470,7 @@ def _clip_from_disk(
     """
     try:
         rio_dataset = _ensure_warped_vrt(
-            xds.rio._manager.acquire(), xds.rio._vrt_params
+            xds.rio._manager.acquire(), xds.rio._vrt_params  # type: ignore[union-attr]
         )
     except AttributeError:
         warnings.warn("File object not available, clipping in-memory.")

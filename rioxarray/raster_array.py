@@ -54,7 +54,7 @@ from rioxarray.rioxarray import XRasterBase
 
 
 @xarray.register_dataarray_accessor("rio")
-class RasterArray(XRasterBase):
+class RasterArray(XRasterBase[xarray.DataArray]):
     """This is the GIS extension for :obj:`xarray.DataArray`"""
 
     def __init__(self, xarray_obj: xarray.DataArray):

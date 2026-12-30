@@ -8,7 +8,7 @@ import json
 import math
 import warnings
 from collections.abc import Hashable, Iterable
-from typing import Any, Literal, Optional, Union
+from typing import Any, Generic, Literal, Optional, Union
 
 import numpy
 import rasterio.warp
@@ -38,6 +38,7 @@ from rioxarray._spatial_utils import (  # noqa: F401, pylint: disable=unused-imp
     _resolution,
     affine_to_coords,
 )
+from rioxarray._types import XDataT
 from rioxarray.crs import crs_from_user_input
 from rioxarray.enum import Convention
 from rioxarray.exceptions import (
@@ -54,12 +55,12 @@ from rioxarray.exceptions import (
 )
 
 
-class XRasterBase:
+class XRasterBase(Generic[XDataT]):
     """This is the base class for the GIS extensions for xarray"""
 
     # pylint: disable=too-many-instance-attributes
-    def __init__(self, xarray_obj: Union[xarray.DataArray, xarray.Dataset]):
-        self._obj: Union[xarray.DataArray, xarray.Dataset] = xarray_obj
+    def __init__(self, xarray_obj: XDataT):
+        self._obj: XDataT = xarray_obj
 
         self._x_dim: Optional[Hashable] = None
         self._y_dim: Optional[Hashable] = None
@@ -96,7 +97,7 @@ class XRasterBase:
         self._crs = False
         return None
 
-    def _get_obj(self, inplace: bool) -> Union[xarray.Dataset, xarray.DataArray]:
+    def _get_obj(self, inplace: bool) -> XDataT:
         """
         Get the object to modify.
 
@@ -122,9 +123,7 @@ class XRasterBase:
         obj_copy.rio._rpcs = self._rpcs
         return obj_copy
 
-    def set_crs(
-        self, input_crs: Any, inplace: bool = True
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def set_crs(self, input_crs: Any, inplace: bool = True) -> XDataT:
         """
         Set the CRS value for the Dataset/DataArray without modifying
         the dataset/data array.
@@ -154,9 +153,7 @@ class XRasterBase:
 
         return self._set_crs(input_crs, inplace=inplace)
 
-    def _set_crs(
-        self, input_crs: Any, inplace: bool = True
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def _set_crs(self, input_crs: Any, inplace: bool = True) -> XDataT:
         """
         Set the CRS value for the Dataset/DataArray without modifying
         the dataset/data array.
@@ -209,7 +206,7 @@ class XRasterBase:
         self,
         grid_mapping_name: str = DEFAULT_GRID_MAP,
         inplace: bool = False,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """
         Write the grid_mapping attribute to the encoding.
 
@@ -260,7 +257,7 @@ class XRasterBase:
         propagate_to_variables: bool = False,
         convention: Optional[Convention] = None,
         inplace: bool = False,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """
         Write the CRS to the dataset using the specified convention.
 
@@ -377,7 +374,7 @@ class XRasterBase:
         propagate_to_variables: bool = False,
         convention: Optional[Convention] = None,
         inplace: bool = False,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """
         .. versionadded:: 0.0.30
         .. versionadded:: 0.25.0 propagate_to_variables
@@ -457,9 +454,7 @@ class XRasterBase:
             src_resolution_x, src_resolution_y
         )
 
-    def write_coordinate_system(
-        self, inplace: bool = False
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def write_coordinate_system(self, inplace: bool = False) -> XDataT:
         """
         Write the coordinate system CF metadata.
 
@@ -486,7 +481,7 @@ class XRasterBase:
         if is_projected:
             units = None
             if hasattr(data_obj.rio.crs, "linear_units_factor"):
-                unit_factor = data_obj.rio.crs.linear_units_factor[-1]
+                unit_factor = data_obj.rio.crs.linear_units_factor[-1]  # type: ignore[union-attr]
                 if unit_factor != 1:
                     units = f"{unit_factor} metre"
                 else:
@@ -514,9 +509,7 @@ class XRasterBase:
         data_obj.coords[self.x_dim].attrs = x_coord_attrs
         return data_obj
 
-    def set_attrs(
-        self, new_attrs: dict, inplace: bool = False
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def set_attrs(self, new_attrs: dict, inplace: bool = False) -> XDataT:
         """
         Set the attributes of the dataset/dataarray and reset
         rioxarray properties to re-search for them.
@@ -538,13 +531,11 @@ class XRasterBase:
         data_obj.attrs = new_attrs
         # reset rioxarray properties depending
         # on attributes to be generated
-        data_obj.rio._nodata = None
+        data_obj.rio._nodata = None  # type: ignore[attr-defined]
         data_obj.rio._crs = None
         return data_obj
 
-    def update_attrs(
-        self, new_attrs: dict, inplace: bool = False
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def update_attrs(self, new_attrs: dict, inplace: bool = False) -> XDataT:
         """
         Update the attributes of the dataset/dataarray and reset
         rioxarray properties to re-search for them.
@@ -565,9 +556,7 @@ class XRasterBase:
         data_attrs.update(**new_attrs)
         return self.set_attrs(data_attrs, inplace=inplace)
 
-    def set_encoding(
-        self, new_encoding: dict, inplace: bool = False
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def set_encoding(self, new_encoding: dict, inplace: bool = False) -> XDataT:
         """
         Set the encoding of the dataset/dataarray and reset
         rioxarray properties to re-search for them.
@@ -591,13 +580,11 @@ class XRasterBase:
         data_obj.encoding = new_encoding
         # reset rioxarray properties depending
         # on attributes to be generated
-        data_obj.rio._nodata = None
+        data_obj.rio._nodata = None  # type: ignore[attr-defined]
         data_obj.rio._crs = None
         return data_obj
 
-    def update_encoding(
-        self, new_encoding: dict, inplace: bool = False
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    def update_encoding(self, new_encoding: dict, inplace: bool = False) -> XDataT:
         """
         Update the encoding of the dataset/dataarray and reset
         rioxarray properties to re-search for them.
@@ -621,16 +608,16 @@ class XRasterBase:
         return self.set_encoding(data_encoding, inplace=inplace)
 
     def set_spatial_dims(
-        self, x_dim: str, y_dim: str, inplace: bool = True
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+        self, x_dim: Hashable, y_dim: Hashable, inplace: bool = True
+    ) -> XDataT:
         """
         This sets the spatial dimensions of the dataset.
 
         Parameters
         ----------
-        x_dim: str
+        x_dim: Hashable
             The name of the x dimension.
-        y_dim: str
+        y_dim: Hashable
             The name of the y dimension.
         inplace: bool, optional
             If True, it will modify the dataframe in place.
@@ -877,7 +864,7 @@ class XRasterBase:
 
     def isel_window(
         self, window: rasterio.windows.Window, *, pad: bool = False
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """
         Use a rasterio.windows.Window to select a subset of the data.
 
@@ -934,7 +921,7 @@ class XRasterBase:
         miny: float,
         maxx: float,
         maxy: float,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """Slice the array by x,y bounds.
 
         Parameters
@@ -1011,7 +998,7 @@ class XRasterBase:
         *,
         grid_mapping_name: Optional[str] = None,
         inplace: bool = False,
-    ) -> Union[xarray.Dataset, xarray.DataArray]:
+    ) -> XDataT:
         """
         Write the GroundControlPoints to the dataset.
 
@@ -1095,7 +1082,7 @@ class XRasterBase:
         *,
         grid_mapping_name: Optional[str] = None,
         inplace: bool = False,
-    ) -> xarray.Dataset | xarray.DataArray:
+    ) -> XDataT:
         """
         Write the Rational Polynomial Coefficients to the dataset.
 
