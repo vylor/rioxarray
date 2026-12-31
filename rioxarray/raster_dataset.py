@@ -4,7 +4,7 @@ to xarray datasets.
 """
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping
 from typing import Any, Literal, Optional, Union
 from uuid import uuid4
 
@@ -58,6 +58,19 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
             raise RioXarrayError(f"CRS in DataArrays differ in the Dataset: {crs_list}")
         return self._crs
 
+    def _get_nodata_by_var(
+        self, nodata: Union[float, Mapping[Hashable, Optional[float]], None]
+    ) -> dict[Hashable, Optional[float]]:
+        """Get the nodata value to use for each variable in the dataset."""
+        if not isinstance(nodata, Mapping):
+            return dict.fromkeys(self.vars, nodata)
+        missing_vars = [var for var in nodata if var not in self.vars]
+        if missing_vars:
+            raise RioXarrayError(
+                f"Variables in nodata not found in the dataset: {missing_vars}"
+            )
+        return {var: nodata.get(var) for var in self.vars}
+
     def reproject(
         self,
         dst_crs: Any,
@@ -66,7 +79,7 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         shape: Optional[tuple[int, int]] = None,
         transform: Optional[Affine] = None,
         resampling: Optional[Union[Resampling, str]] = Resampling.nearest,
-        nodata: Optional[float] = None,
+        nodata: Union[float, Mapping[Hashable, Optional[float]], None] = None,
         **kwargs,
     ) -> xarray.Dataset:
         """
@@ -85,6 +98,7 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         .. versionadded:: 0.0.27 shape
         .. versionadded:: 0.0.28 transform
         .. versionadded:: 0.5.0 nodata, kwargs
+        .. versionadded:: 0.26.0 nodata per variable
 
         Parameters
         ----------
@@ -101,11 +115,14 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         resampling: rasterio.enums.Resampling or str, optional
             See :func:`rasterio.warp.reproject` for more details. Will accept a string
             representation of the enum (e.g. "nearest" > Resampling.nearest).
-        nodata: float, optional
+        nodata: float or Mapping[Hashable, float], optional
             The nodata value used to initialize the destination;
             it will remain in all areas not covered by the reprojected source.
             Defaults to the nodata value of the source image if none provided
             and exists or attempts to find an appropriate value by dtype.
+            Pass a mapping of variable names to nodata values to use a different
+            value for each variable. Variables that are not in the mapping or are mapped
+            to None use the default. Names that are not in the dataset raise an error.
         **kwargs: dict
             Additional keyword arguments to pass into :func:`rasterio.warp.reproject`.
             To override:
@@ -118,6 +135,7 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         :class:`xarray.Dataset`:
             The reprojected Dataset.
         """
+        nodata_by_var = self._get_nodata_by_var(nodata)
         resampled_dataset = xarray.Dataset(
             attrs=clean_convention_attrs(self._obj.attrs)
         )
@@ -133,7 +151,7 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
                         shape=shape,
                         transform=transform,
                         resampling=resampling,
-                        nodata=nodata,
+                        nodata=nodata_by_var[var],
                         **kwargs,
                     )
                 )
@@ -172,7 +190,8 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
             See :func:`rasterio.warp.reproject` for more details. Will accept a string
             representation of the enum (e.g. "nearest" > Resampling.nearest).
         **reproject_kwargs:
-            Other options to pass to :meth:`rioxarray.raster_dataset.RasterDataset.reproject`
+            Other options to pass to :meth:`rioxarray.raster_dataset.RasterDataset.reproject`,
+            including ``nodata`` as a mapping of variable names to values.
 
         Returns
         --------
@@ -180,6 +199,7 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
             Contains the data from the src_data_array,
             reprojected to match match_data_array.
         """
+        nodata_by_var = self._get_nodata_by_var(reproject_kwargs.pop("nodata", None))
         resampled_dataset = xarray.Dataset(
             attrs=clean_convention_attrs(self._obj.attrs)
         )
@@ -190,7 +210,10 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
                     self._obj[var]
                     .rio.set_spatial_dims(x_dim=x_dim, y_dim=y_dim, inplace=True)
                     .rio.reproject_match(
-                        match_data_array, resampling=resampling, **reproject_kwargs
+                        match_data_array,
+                        resampling=resampling,
+                        nodata=nodata_by_var[var],
+                        **reproject_kwargs,
                     )
                 )
             except MissingSpatialDimensionError:
