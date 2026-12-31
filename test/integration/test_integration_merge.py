@@ -54,6 +54,8 @@ def test_merge_arrays(squeeze):
         assert merged.rio.crs == rds.rio.crs
         assert merged.attrs == rds.attrs
         assert merged.encoding["grid_mapping"] == "spatial_ref"
+        assert_almost_equal(merged.rio.nodata, rds.rio.nodata)
+        assert merged.rio.encoded_nodata is None
 
 
 @pytest.mark.parametrize("dataset", [True, False])
@@ -107,6 +109,7 @@ def test_merge__different_crs(dataset):
             assert merged.attrs == {
                 "_FillValue": -28672,
             }
+            assert merged.encoding.get("_FillValue") is None
         assert merged.encoding["grid_mapping"] == "spatial_ref"
 
 
@@ -149,6 +152,7 @@ def test_merge_arrays__res():
         assert_almost_equal(merged.rio.encoded_nodata, rds.rio.encoded_nodata)
         assert merged.encoding["grid_mapping"] == "spatial_ref"
         assert_almost_equal(nansum(merged), 13760565)
+        assert merged.attrs.get("_FillValue") is None
 
 
 @pytest.mark.xfail(os.name == "nt", reason="On windows the merged data is different.")

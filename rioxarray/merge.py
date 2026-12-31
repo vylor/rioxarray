@@ -140,21 +140,22 @@ def merge_arrays(
     )
     xda.encoding = representative_array.encoding.copy()
     xda = clean_convention(xda)
-    return (
-        xda.rio.write_nodata(
-            nodata if nodata is not None else representative_array.rio.nodata,
+
+    if nodata is not None:
+        xda = xda.rio.write_nodata(
+            nodata,
+            encoded=representative_array.rio.encoded_nodata is not None,
             inplace=True,
         )
-        .rio.write_crs(
-            representative_array.rio.crs,
-            grid_mapping_name=representative_array.rio.grid_mapping,
-            inplace=True,
-        )
-        .rio.write_transform(
-            merged_transform,
-            grid_mapping_name=representative_array.rio.grid_mapping,
-            inplace=True,
-        )
+
+    return xda.rio.write_crs(
+        representative_array.rio.crs,
+        grid_mapping_name=representative_array.rio.grid_mapping,
+        inplace=True,
+    ).rio.write_transform(
+        merged_transform,
+        grid_mapping_name=representative_array.rio.grid_mapping,
+        inplace=True,
     )
 
 
