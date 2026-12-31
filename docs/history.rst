@@ -13,6 +13,7 @@ Latest
 - BUG: Remove tuple support for dask chunks (#1007)
 - BUG: Fix writing nodata in ``merge_arrays`` when the data is masked (#1011)
 - BUG: Fix encoding mixed scales and offsets in to_raster (#1009)
+- BUG: Write the Zarr ``spatial:bbox`` as ``[xmin, ymin, xmax, ymax]`` when y is ascending or x is descending
 
 0.25.3
 ------
