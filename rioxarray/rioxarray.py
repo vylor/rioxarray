@@ -137,7 +137,7 @@ class XRasterBase(Generic[XDataT]):
         input_crs: object
             Anything accepted by `rasterio.crs.CRS.from_user_input`.
         inplace: bool, optional
-            If True, it will write to the existing dataset. Default is False.
+            If True, it will write to the existing dataset. Default is True.
 
         Returns
         -------

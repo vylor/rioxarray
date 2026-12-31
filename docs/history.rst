@@ -12,6 +12,7 @@ Latest
 - BUG: Use different dask keys when a file is opened with different options in ``open_rasterio`` (#1001)
 - BUG: Remove tuple support for dask chunks (#1007)
 - BUG: Fix writing nodata in ``merge_arrays`` when the data is masked (#1011)
+- DOC: Correct the documented default of ``inplace`` in ``rio.set_crs``
 
 0.25.3
 ------
