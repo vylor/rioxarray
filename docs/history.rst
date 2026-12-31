@@ -10,6 +10,7 @@ Latest
 - BUG: Let GDAL handle _Unsigned logic (#1002)
 - BUG: Use different dask keys when a file is opened with different options in ``open_rasterio`` (#1001)
 - BUG: Remove tuple support for dask chunks (#1007)
+- BUG: Fix writing nodata in ``merge_arrays`` when the data is masked (#1011)
 
 0.25.3
 ------
