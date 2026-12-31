@@ -9,6 +9,7 @@ from collections.abc import Hashable
 from typing import Any, Iterable, Optional, Union
 
 import numpy
+import rasterio.errors
 import rasterio.mask
 import rasterio.warp
 import rasterio.windows
@@ -24,9 +25,83 @@ from rioxarray._io_utils import (
     UNWANTED_RIO_ATTRS,
     _ensure_warped_vrt,
 )
-from rioxarray.exceptions import MissingSpatialDimensionError
+from rioxarray.exceptions import MissingSpatialDimensionError, NoDataInBounds
 
 DEFAULT_GRID_MAP = "spatial_ref"
+
+
+class RasterioDatasetDuck:
+    """
+    This class is to provide the attributes and methods necessary
+    to make the :func:`rasterio.merge.merge` and :func:`rasterio.mask.geometry_window` functions think that
+    the :obj:`xarray.DataArray` is a :obj:`rasterio.io.DatasetReader`.
+    """
+
+    # pylint: disable=too-many-instance-attributes
+
+    def __init__(self, xds: xarray.DataArray):
+        self._xds = xds
+        self.crs = xds.rio.crs
+        self.bounds = xds.rio.bounds(recalc=True)
+        self.count = int(xds.rio.count)
+        self.width = int(xds.rio.width)
+        self.height = int(xds.rio.height)
+        self.dtypes = [xds.dtype]
+        self.name = xds.name
+        self.nodatavals = [xds.rio.nodata]
+        res = xds.rio.resolution(recalc=True)
+        self.res = (abs(res[0]), abs(res[1]))
+        self.transform = xds.rio.transform(recalc=True)
+        # profile is only used for writing to a file.
+        # This never happens with rioxarray merge.
+        self.profile: dict = {}
+
+    def colormap(self, *args, **kwargs) -> None:
+        """
+        colormap is only used for writing to a file.
+        This never happens with rioxarray merge.
+        """
+        # pylint: disable=unused-argument
+        return None
+
+    def read(self, window, out_shape, *args, **kwargs) -> numpy.ma.MaskedArray:
+        # pylint: disable=unused-argument
+        """
+        This method is meant to be used by the rasterio.merge.merge function.
+        """
+        data_window = self._xds.rio.isel_window(window)
+        if data_window.shape != out_shape:
+            # in this section, the data is geographically the same
+            # however it is not the same dimensions as requested
+            # so need to resample to the requested shape
+            if len(out_shape) == 3:
+                _, out_height, out_width = out_shape
+            else:
+                out_height, out_width = out_shape
+            data_window = self._xds.rio.reproject(
+                self._xds.rio.crs,
+                transform=self.transform,
+                shape=(out_height, out_width),
+            )
+
+        nodata = self.nodatavals[0]
+        mask: bool | xarray.DataArray | numpy.ndarray = False
+        fill_value = None
+        if nodata is not None and numpy.isnan(nodata):
+            mask = numpy.isnan(data_window)
+        elif nodata is not None:
+            mask = data_window == nodata
+            fill_value = nodata
+
+        # make sure the returned shape matches
+        # the expected shape. This can be the case
+        # when the xarray dataset was squeezed to 2D beforehand
+        if len(out_shape) == 3 and len(data_window.shape) == 2:
+            data_window = data_window.expand_dims()
+
+        return numpy.ma.array(
+            data_window, mask=mask, fill_value=fill_value, dtype=self.dtypes[0]
+        )
 
 
 def _affine_has_rotation(affine: Affine) -> bool:
@@ -457,6 +532,25 @@ def _mask_and_scale(
     return out_image
 
 
+def _get_clip_mask(*, dataset, geometries, invert, all_touched):
+    return geometry_mask(
+        geometries=geometries,
+        out_shape=(int(dataset.rio.height), int(dataset.rio.width)),
+        transform=dataset.rio.transform(recalc=True),
+        invert=not invert,
+        all_touched=all_touched,
+    )
+
+
+def _clip_to_data(*, dataset, clip_mask):
+    dataset.rio.set_spatial_dims(
+        x_dim=dataset.rio.x_dim, y_dim=dataset.rio.y_dim, inplace=True
+    )
+    return dataset.rio.isel_window(
+        rasterio.windows.get_data_window(numpy.ma.masked_array(clip_mask, ~clip_mask))
+    )
+
+
 def _clip_from_disk(
     xds: xarray.DataArray,
     *,
@@ -532,8 +626,20 @@ def _clip_from_disk(
             out_nodata, encoded=mask_and_scale, inplace=True
         )
         warnings.warn(
-            f"Nodata value not found. Using default nodata value: {out_nodata}."
+            f"Nodata value not found. Using default nodata value: {out_nodata}.{_get_data_var_message(xds)}"
         )
+    if drop:
+        # clip to the valid data region
+        cropped_ds.rio.set_spatial_dims(
+            x_dim=xds.rio.x_dim, y_dim=xds.rio.y_dim, inplace=True
+        )
+        clip_mask = _get_clip_mask(
+            dataset=cropped_ds,
+            geometries=geometries,
+            invert=invert,
+            all_touched=all_touched,
+        )
+        cropped_ds = _clip_to_data(dataset=cropped_ds, clip_mask=clip_mask)
     return cropped_ds
 
 
@@ -548,33 +654,43 @@ def _clip_xarray(
     """
     clip the xarray DataArray
     """
-    clip_mask_arr = geometry_mask(
+    if drop and not invert:
+        # if drop is true, crop the data to reduce memory usage and data loading
+        try:
+            window = rasterio.mask.geometry_window(
+                dataset=RasterioDatasetDuck(xds), shapes=geometries
+            )
+        except rasterio.errors.WindowError as err:
+            raise NoDataInBounds(
+                f"No data found in bounds.{_get_data_var_message(xds)}"
+            ) from err
+        cropped_ds = xds.rio.isel_window(window)
+    else:
+        cropped_ds = xds
+
+    clip_mask = _get_clip_mask(
+        dataset=cropped_ds,
         geometries=geometries,
-        out_shape=(int(xds.rio.height), int(xds.rio.width)),
-        transform=xds.rio.transform(recalc=True),
-        invert=not invert,
+        invert=invert,
         all_touched=all_touched,
     )
     clip_mask_xray = xarray.DataArray(
-        clip_mask_arr,
-        dims=(xds.rio.y_dim, xds.rio.x_dim),
+        clip_mask,
+        dims=(cropped_ds.rio.y_dim, cropped_ds.rio.x_dim),
     )
     dst_nodata = xds.rio._get_dst_nodata(None)
-    cropped_ds = xds.where(clip_mask_xray, other=dst_nodata)
+    cropped_ds = cropped_ds.where(clip_mask_xray, other=dst_nodata)
     if dst_nodata is not None and xds.rio.encoded_nodata is None:
         # only write nodata if it is not already encoded
         cropped_ds = cropped_ds.rio.write_nodata(dst_nodata, inplace=True)
         if xds.rio.nodata is None:
             warnings.warn(
-                f"Nodata value not found. Using default nodata value: {dst_nodata}."
+                f"Nodata value not found. Using default nodata value: {dst_nodata}.{_get_data_var_message(xds)}"
             )
     if drop:
+        # clip to the valid data region
         cropped_ds.rio.set_spatial_dims(
             x_dim=xds.rio.x_dim, y_dim=xds.rio.y_dim, inplace=True
         )
-        cropped_ds = cropped_ds.rio.isel_window(
-            rasterio.windows.get_data_window(
-                numpy.ma.masked_array(clip_mask_arr, ~clip_mask_arr)
-            )
-        )
+        cropped_ds = _clip_to_data(dataset=cropped_ds, clip_mask=clip_mask)
     return cropped_ds

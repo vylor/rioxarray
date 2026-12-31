@@ -6,85 +6,16 @@ geospatially with the `rasterio.merge` module.
 from collections.abc import Sequence
 from typing import Callable, Optional, Union
 
-import numpy
 from rasterio.crs import CRS
 from rasterio.merge import merge as _rio_merge
 from xarray import DataArray, Dataset, IndexVariable
 
 from rioxarray._convention._core import clean_convention
-from rioxarray._spatial_utils import _get_nonspatial_coords, _make_coords
-
-
-class RasterioDatasetDuck:
-    """
-    This class is to provide the attributes and methods necessary
-    to make the :func:`rasterio.merge.merge` function think that
-    the :obj:`xarray.DataArray` is a :obj:`rasterio.io.DatasetReader`.
-    """
-
-    # pylint: disable=too-many-instance-attributes
-
-    def __init__(self, xds: DataArray):
-        self._xds = xds
-        self.crs = xds.rio.crs
-        self.bounds = xds.rio.bounds(recalc=True)
-        self.count = int(xds.rio.count)
-        self.dtypes = [xds.dtype]
-        self.name = xds.name
-        self.nodatavals = [xds.rio.nodata]
-        res = xds.rio.resolution(recalc=True)
-        self.res = (abs(res[0]), abs(res[1]))
-        self.transform = xds.rio.transform(recalc=True)
-        # profile is only used for writing to a file.
-        # This never happens with rioxarray merge.
-        self.profile: dict = {}
-
-    def colormap(self, *args, **kwargs) -> None:
-        """
-        colormap is only used for writing to a file.
-        This never happens with rioxarray merge.
-        """
-        # pylint: disable=unused-argument
-        return None
-
-    def read(self, window, out_shape, *args, **kwargs) -> numpy.ma.MaskedArray:
-        # pylint: disable=unused-argument
-        """
-        This method is meant to be used by the rasterio.merge.merge function.
-        """
-        data_window = self._xds.rio.isel_window(window)
-        if data_window.shape != out_shape:
-            # in this section, the data is geographically the same
-            # however it is not the same dimensions as requested
-            # so need to resample to the requested shape
-            if len(out_shape) == 3:
-                _, out_height, out_width = out_shape
-            else:
-                out_height, out_width = out_shape
-            data_window = self._xds.rio.reproject(
-                self._xds.rio.crs,
-                transform=self.transform,
-                shape=(out_height, out_width),
-            )
-
-        nodata = self.nodatavals[0]
-        mask: bool | DataArray | numpy.ndarray = False
-        fill_value = None
-        if nodata is not None and numpy.isnan(nodata):
-            mask = numpy.isnan(data_window)
-        elif nodata is not None:
-            mask = data_window == nodata
-            fill_value = nodata
-
-        # make sure the returned shape matches
-        # the expected shape. This can be the case
-        # when the xarray dataset was squeezed to 2D beforehand
-        if len(out_shape) == 3 and len(data_window.shape) == 2:
-            data_window = data_window.expand_dims()
-
-        return numpy.ma.array(
-            data_window, mask=mask, fill_value=fill_value, dtype=self.dtypes[0]
-        )
+from rioxarray._spatial_utils import (
+    RasterioDatasetDuck,
+    _get_nonspatial_coords,
+    _make_coords,
+)
 
 
 def merge_arrays(
