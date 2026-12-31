@@ -209,11 +209,14 @@ def merge_arrays(
     )
     xda.encoding = representative_array.encoding.copy()
     xda = clean_convention(xda)
+    xda.encoding.pop("_FillValue", None)
+    # masked data keeps its nodata value in the encoding
+    encoded_nodata = representative_array.rio.encoded_nodata
+    encoded = nodata is None and encoded_nodata is not None
+    if nodata is None:
+        nodata = encoded_nodata if encoded else representative_array.rio.nodata
     return (
-        xda.rio.write_nodata(
-            nodata if nodata is not None else representative_array.rio.nodata,
-            inplace=True,
-        )
+        xda.rio.write_nodata(nodata, encoded=encoded, inplace=True)
         .rio.write_crs(
             representative_array.rio.crs,
             grid_mapping_name=representative_array.rio.grid_mapping,

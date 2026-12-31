@@ -151,6 +151,25 @@ def test_merge_arrays__res():
         assert_almost_equal(nansum(merged), 13760565)
 
 
+@pytest.mark.parametrize("nodata", [None, -1])
+def test_merge_arrays__masked__write(nodata, tmp_path):
+    dem_test = os.path.join(TEST_INPUT_DATA_DIR, "MODIS_ARRAY.nc")
+    with open_rasterio(dem_test, masked=True) as rds:
+        arrays = [rds.isel(x=slice(100)), rds.isel(x=slice(100, 200))]
+        merged = merge_arrays(arrays, nodata=nodata)
+        expected_nodata = rds.rio.encoded_nodata if nodata is None else nodata
+
+        merged.rio.to_raster(tmp_path / "merged.tif")
+        with open_rasterio(tmp_path / "merged.tif", masked=True) as written:
+            assert written.rio.encoded_nodata == expected_nodata
+            assert_almost_equal(written.values, rds.values)
+
+        merged.to_netcdf(tmp_path / "merged.nc")
+        with open_rasterio(tmp_path / "merged.nc", masked=True) as written:
+            assert written.rio.encoded_nodata == expected_nodata
+            assert_almost_equal(written.values, rds.values)
+
+
 @pytest.mark.xfail(os.name == "nt", reason="On windows the merged data is different.")
 def test_merge_datasets():
     dem_test = os.path.join(
