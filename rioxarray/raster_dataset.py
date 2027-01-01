@@ -395,14 +395,16 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
             The clipped object.
         """
         clipped_dataset = xarray.Dataset(attrs=clean_convention_attrs(self._obj.attrs))
+        mask_cache: Optional[dict] = {} if len(self._obj.data_vars) > 1 else None
         for var in self.vars:
             try:
                 x_dim, y_dim = _get_spatial_dims(self._obj, var=var)
                 clipped_dataset[var] = (
                     self._obj[var]
                     .rio.set_spatial_dims(x_dim=x_dim, y_dim=y_dim, inplace=True)
-                    .rio.clip(
+                    .rio._clip(
                         geometries,
+                        mask_cache=mask_cache,
                         crs=crs,
                         all_touched=all_touched,
                         drop=drop,

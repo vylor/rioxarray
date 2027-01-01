@@ -650,11 +650,23 @@ def _clip_xarray(
     all_touched: bool,
     drop: bool,
     invert: bool,
+    mask_cache: Optional[dict] = None,
 ) -> xarray.DataArray:
     """
     clip the xarray DataArray
     """
-    if drop and not invert:
+    window = clip_mask = None
+    if mask_cache is not None:
+        grid = (
+            xds.rio.x_dim,
+            xds.rio.y_dim,
+            xds.rio.shape,
+            xds.rio.transform(recalc=True),
+            xds.rio.crs,
+        )
+        window, clip_mask = mask_cache.get(grid, (None, None))
+
+    if clip_mask is None and drop and not invert:
         # if drop is true, crop the data to reduce memory usage and data loading
         try:
             window = rasterio.mask.geometry_window(
@@ -664,16 +676,19 @@ def _clip_xarray(
             raise NoDataInBounds(
                 f"No data found in bounds.{_get_data_var_message(xds)}"
             ) from err
-        cropped_ds = xds.rio.isel_window(window)
-    else:
-        cropped_ds = xds
+    cropped_ds = xds if window is None else xds.rio.isel_window(window)
 
-    clip_mask = _get_clip_mask(
-        dataset=cropped_ds,
-        geometries=geometries,
-        invert=invert,
-        all_touched=all_touched,
-    )
+    if clip_mask is None:
+        clip_mask = _get_clip_mask(
+            dataset=cropped_ds,
+            geometries=geometries,
+            invert=invert,
+            all_touched=all_touched,
+        )
+        if mask_cache is not None:
+            # Keep only one raster-sized mask for the duration of Dataset.clip.
+            mask_cache.clear()
+            mask_cache[grid] = window, clip_mask
     clip_mask_xray = xarray.DataArray(
         clip_mask,
         dims=(cropped_ds.rio.y_dim, cropped_ds.rio.x_dim),
