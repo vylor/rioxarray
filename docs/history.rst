@@ -3,6 +3,7 @@ History
 
 Latest
 ------
+- PERF:clip: Reuse the clip window and mask for variables on the same grid in ``Dataset.rio.clip`` (#1012)
 - PERF:clip: Clip data before masking if drop=True
 - BUG: Leave the original object untouched in ``rio.write_gcps`` and ``rio.write_rpcs`` when ``inplace=False``
 - BUG:clip: Preserve nodata when from_disk=True & dtype with mask (#994)

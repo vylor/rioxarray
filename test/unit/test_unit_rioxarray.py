@@ -1,9 +1,12 @@
+from unittest.mock import patch
+
 import numpy
 import pytest
 import xarray
 from affine import Affine
 from numpy.testing import assert_almost_equal
 from rasterio.crs import CRS
+from rasterio.features import geometry_mask
 
 from rioxarray import set_options
 from rioxarray.enum import Convention
@@ -167,6 +170,57 @@ def test_clip__integer_without_nodata(dtype, expected_nodata):
     expected = numpy.full((2, 2), expected_nodata, dtype=dtype)
     expected[0, :] = [1, 2]
     numpy.testing.assert_array_equal(clipped.values, expected)
+
+
+@pytest.mark.parametrize("drop", [True, False])
+def test_dataset_clip_reuses_mask_on_same_grid(drop):
+    data = xarray.DataArray(
+        numpy.arange(9).reshape(3, 3),
+        dims=("y", "x"),
+        coords={"x": [0.5, 1.5, 2.5], "y": [2.5, 1.5, 0.5]},
+    )
+    dataset = xarray.Dataset(
+        {"a": data.rio.write_nodata(-1), "b": (data + 10).rio.write_nodata(-2)}
+    ).rio.write_crs(4326)
+    geometries = [
+        {
+            "type": "Polygon",
+            "coordinates": [[[0, 0], [2, 0], [0, 2], [0, 0]]],
+        }
+    ]
+    with patch("rioxarray._spatial_utils.geometry_mask", wraps=geometry_mask) as mask:
+        clipped = dataset.rio.clip(geometries, drop=drop)
+        mask.assert_called_once()
+
+    for var in dataset.data_vars:
+        xarray.testing.assert_identical(
+            clipped[var], dataset[var].rio.clip(geometries, drop=drop)
+        )
+
+
+def test_dataset_clip_same_dimensions_different_transforms():
+    data = xarray.DataArray(numpy.arange(9).reshape(3, 3), dims=("y", "x"))
+    data = data.rio.write_nodata(-1).rio.write_crs(4326, convention=Convention.ZARR)
+    dataset = xarray.Dataset(
+        {
+            name: data.rio.write_transform(
+                Affine.translation(left, 3) @ Affine.scale(1, -1),
+                convention=Convention.ZARR,
+            )
+            for name, left in [("a", 0), ("b", 1)]
+        }
+    )
+    geometries = [
+        {
+            "type": "Polygon",
+            "coordinates": [[[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]]],
+        }
+    ]
+    clipped = dataset.rio.clip(geometries, drop=False)
+    for var in dataset.data_vars:
+        xarray.testing.assert_equal(
+            clipped[var], dataset[var].rio.clip(geometries, drop=False)
+        )
 
 
 def test_clip_box_auto_expand_allows_single_column():

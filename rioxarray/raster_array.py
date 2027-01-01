@@ -822,6 +822,27 @@ class RasterArray(XRasterBase[xarray.DataArray]):
         :obj:`xarray.DataArray`:
             The clipped object.
         """
+        return self._clip(
+            geometries,
+            crs=crs,
+            all_touched=all_touched,
+            drop=drop,
+            invert=invert,
+            from_disk=from_disk,
+            mask_cache=None,
+        )
+
+    def _clip(
+        self,
+        geometries: Iterable,
+        *,
+        crs: Optional[Any],
+        all_touched: bool,
+        drop: bool,
+        invert: bool,
+        from_disk: bool,
+        mask_cache: Optional[dict],
+    ) -> xarray.DataArray:
         if self.crs is None:
             raise MissingCRS(
                 "CRS not found. Please set the CRS with 'rio.write_crs()'."
@@ -842,6 +863,7 @@ class RasterArray(XRasterBase[xarray.DataArray]):
         if cropped_ds is None:
             cropped_ds = _clip_xarray(
                 self._obj,
+                mask_cache=mask_cache,
                 geometries=geometries,
                 all_touched=all_touched,
                 drop=drop,
