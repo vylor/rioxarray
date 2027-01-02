@@ -220,14 +220,16 @@ def _encode_variable(variable: xarray.Variable) -> xarray.Variable:
     The CF conventions only have a single scale_factor and add_offset.
     """
     if "scales" in variable.encoding or "offsets" in variable.encoding:
-        scales = variables.pop_to(variable.encoding, variable.attrs, "scales")
+        # Raster metadata has already been written and can include packed bands
+        # whose scales and offsets must not be applied again here.
+        scales = variable.encoding.pop("scales", None)
         scale_factor = variables.pop_to(
             variable.encoding, variable.attrs, "scale_factor"
         )
         if scales is None:
             # scale_factor is None if missing
             scales = [scale_factor] * variable.data.shape[0]
-        offsets = variables.pop_to(variable.encoding, variable.attrs, "offsets")
+        offsets = variable.encoding.pop("offsets", None)
         add_offset = variables.pop_to(variable.encoding, variable.attrs, "add_offset")
         if offsets is None:
             # add_offset is None if missing

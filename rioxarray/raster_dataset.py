@@ -524,8 +524,8 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         variable_dim = f"band_{uuid4()}"
         data_array = self._obj.to_array(dim=variable_dim)
         # ensure raster metadata preserved
-        attr_scales = []
-        attr_offsets = []
+        band_scales = []
+        band_offsets = []
         attr_nodatavals = []
         encoded_scales = []
         encoded_offsets = []
@@ -535,10 +535,16 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
         for data_var in data_array[variable_dim].values:
             encoding = self._obj[data_var].encoding
             attrs = self._obj[data_var].attrs
+            # Only decoded bands need packing, but both decoded and already
+            # packed bands need their scale and offset written to the raster.
             encoded_scales.append(encoding.get("scale_factor", 1.0))
-            attr_scales.append(attrs.get("scale_factor", 1.0))
             encoded_offsets.append(encoding.get("add_offset", 0.0))
-            attr_offsets.append(attrs.get("add_offset", 0.0))
+            band_scales.append(
+                encoding.get("scale_factor", attrs.get("scale_factor", 1.0))
+            )
+            band_offsets.append(
+                encoding.get("add_offset", attrs.get("add_offset", 0.0))
+            )
             long_name.append(attrs.get("long_name", data_var))
             if self._obj[data_var].rio.encoded_nodata is not None:
                 encoded_nodatavals.append(self._obj[data_var].rio.encoded_nodata)
@@ -547,12 +553,12 @@ class RasterDataset(XRasterBase[xarray.Dataset]):
             band_tags.append(attrs.copy())
         if any(encoded_offsets):
             data_array.encoding["offsets"] = encoded_offsets
-        elif any(attr_offsets):
-            data_array.attrs["offsets"] = attr_offsets
+        if any(band_offsets):
+            data_array.attrs["offsets"] = band_offsets
         if any(scale != 1.0 for scale in encoded_scales):
             data_array.encoding["scales"] = encoded_scales
-        elif any(scale != 1.0 for scale in attr_scales):
-            data_array.attrs["scales"] = attr_scales
+        if any(scale != 1.0 for scale in band_scales):
+            data_array.attrs["scales"] = band_scales
         data_array.attrs["band_tags"] = band_tags
         data_array.attrs["long_name"] = long_name
 
