@@ -13,6 +13,7 @@ Latest
 - BUG: Remove tuple support for dask chunks (#1007)
 - BUG: Fix writing nodata in ``merge_arrays`` when the data is masked (#1011)
 - BUG: Fix encoding mixed scales and offsets in to_raster (#1009)
+- BUG: Preserve scales and offsets when ``Dataset.rio.to_raster`` combines already packed and decoded bands
 
 0.25.3
 ------

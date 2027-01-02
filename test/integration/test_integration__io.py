@@ -1920,3 +1920,25 @@ def test_to_raster__dataset__mask_and_scale__new_variable(tmp_path):
         assert rds.offsets == (10.0, 0.0)
         assert_almost_equal(rds.read(1), [[1, 2], [3, 4]])
         assert_almost_equal(rds.read(2), [[21, 22], [23, 24]])
+
+
+@pytest.mark.parametrize("windowed", [False, True])
+def test_to_raster__dataset__mixed_packed_and_decoded_bands(tmp_path, windowed):
+    data = xarray.DataArray(
+        [[10.5, 11.0], [11.5, 12.0]],
+        dims=("y", "x"),
+        coords={"x": [1, 2], "y": [4, 3]},
+    )
+    dataset = xarray.Dataset({"decoded": data, "packed": data.copy()})
+    dataset["decoded"].encoding.update(scale_factor=0.5, add_offset=10.0)
+    dataset["packed"].attrs.update(scale_factor=2.0, add_offset=5.0)
+    dataset.rio.write_crs("EPSG:4326", inplace=True)
+
+    output_raster = tmp_path / "mixed.tif"
+    dataset.rio.to_raster(output_raster, windowed=windowed)
+
+    with rasterio.open(output_raster) as rds:
+        assert rds.scales == (0.5, 2.0)
+        assert rds.offsets == (10.0, 5.0)
+        assert_array_equal(rds.read(1), [[1, 2], [3, 4]])
+        assert_array_equal(rds.read(2), data.values)
